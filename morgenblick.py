@@ -11,6 +11,7 @@ import re
 import sys
 import tomllib
 import webbrowser
+from collections import Counter
 from datetime import datetime, timezone
 from html import escape
 from itertools import zip_longest
@@ -114,7 +115,7 @@ def vergleich(themen, spalten):
 def liste(meldungen, jetzt, mit_bild=0, art=''):
     aus = ''
     for i, m in enumerate(meldungen):
-        foto = f'<a {ref(m)} tabindex="-1" aria-hidden="true">{bild(m)}</a>' if i < mit_bild and (m['bild'] or art != 'paare') and not NUR_TEXT else ''
+        foto = f'<a {ref(m)} tabindex="-1" aria-hidden="true">{bild(m)}</a>' if i < mit_bild and (m['bild'] or art not in ('paare', 'spalte')) and not NUR_TEXT else ''
         aus += f'''<li{' class="mb"' if foto else ''}>{foto}<div><a {ref(m)}>{schlagzeile(m, 110)}</a>{teaser(m, 200) if 'fuehrt' in art and not i else ''}
 <small>{e(m['quelle'])}, {e(wann(m, jetzt))}{', Abo' if m['plus'] else ''}</small></div></li>'''
     return f'<ul class="{art}">{aus}</ul>' if aus else '<p class="klein">Heute nichts Neues.</p>'
@@ -129,6 +130,30 @@ def mische(meldungen, n):
     while len(aus) < n and any(stapel.values()):
         aus += [s.pop(0) for s in stapel.values() if s]
     return aus[:n]
+
+# Länder am Wortanfang erkennen, deutsch und englisch. Damit steht dasselbe Ereignis nicht einmal auf Deutsch und einmal auf Englisch da.
+GROSS = ('ukrain', 'russ|putin|kreml', 'usa|us-|u\\.s\\.|trump|amerika|america', 'chin(a|es)', 'israel|gaza|netan[jy]ahu')
+KLEIN = ('fin+l|finnisch|finnish', 'nigeria', 'kongo|congo', 'serb', 'iran', 'syri', 'türk|turk', 'polen|poln|poland|polish', 'frank?reich|französ|france|french|macron',
+         'brit|großbrit|london', 'itali', 'spani|spain', 'japan', 'korea|südkorea|nordkorea', 'indien|indisch|india', 'pakistan', 'afghan', 'venezuela', 'kolumb|colomb', 'mexi',
+         'brasil|brazil', 'argentin', 'ungar|hungar', 'taiwan', 'sudan', 'libanon|leban', 'jemen|yemen', 'ägypt|egypt', 'kuba|cuba', 'kanad|canad', 'austral', 'philipp', 'thail',
+         'vietnam', 'indones', 'myanmar', 'georgi', 'moldau|moldov', 'belarus', 'griech|greece|greek', 'grönland|greenland', 'saudi', 'katar|qatar', 'südafrik|south afric', 'papst|pope|vati[kc]an')
+
+
+def laender(m, liste):
+    return [x for x in liste if re.search(rf'\b({x})', m['kopf'] + ' ' + m['titel'], re.I)]
+
+
+def ohne_wiederholung(kandidaten, themen, n):
+    """Je kleines Land eine Meldung und je großes zwei. Was schon Topthema ist, kommt nicht noch einmal."""
+    zahl_je = Counter(x for t in themen for x in {y for m in t for y in laender(m, KLEIN)} | set(laender(t[0], GROSS)))
+    aus = []
+    for m in kandidaten:
+        klein, gross = laender(m, KLEIN), laender(m, GROSS)
+        if len(aus) < n and not any(zahl_je[x] for x in klein) and not any(zahl_je[x] > 1 for x in gross):
+            zahl_je.update(klein + gross)
+            aus.append(m)
+    return aus
+
 
 # Redaktionen, deren Nachrichten vor Tipps und Meinungsstücken der Blogs kommen
 NACHRICHTEN = {'The Decoder', 'heise', 'heise Security', 'Golem', 'ComputerBase', 'BleepingComputer', 'Ars Technica', 'The Verge'}
@@ -231,6 +256,8 @@ li div>a{display:block;line-height:1.35}li small{display:block;margin-top:3px}li
 .fuehrt li:nth-child(2){border-top:0;padding-top:0}.um.fuehrt{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}.um li{grid-column:1}.um li:first-child{grid-column:2}
 .fuehrt .mb:not(:first-child),.paare .mb{display:grid;grid-template-columns:128px minmax(0,1fr);gap:16px;align-items:start}
 .paare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 44px}.paare li{border:0;padding:0}.paare p{display:none}
+.spalte li{border:0;padding:0}.spalte li+li{margin-top:18px}.spalte .mb:not(:first-child){display:grid;grid-template-columns:112px minmax(0,1fr);gap:14px;align-items:start}
+.spalte .mb:not(:first-child) .bild{aspect-ratio:4/3;margin:0}.spalte .mb:not(:first-child) div>a{font-size:16px;line-height:1.35}
 figure{margin:0 0 36px}figure h3,h3.t{font-size:20px;font-weight:700}figure p{margin:2px 0 16px;color:var(--leise)}
 .linie{position:relative;height:180px}.linie svg{position:absolute;inset:0;width:100%;height:100%}
 polyline{fill:none;stroke:var(--ink);stroke-width:2.5;vector-effect:non-scaling-stroke;stroke-linejoin:round}
@@ -269,12 +296,12 @@ button svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:cur
 #technik h3{margin:44px 0 18px}#technik h2+h3{margin-top:14px}.fuehrt+.raster{margin-top:32px}
 #verlauf:empty+.unten{display:none}.voll{background:#000;color:#fff;margin-bottom:18px}#verlauf .wart{color:var(--leise)}.unten{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;margin:4px 0 24px}.unten a{font-weight:500;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:480px){#lesen{padding-inline:18px}#lb:not(:empty){margin-inline:-18px}#lesen h2{font-size:25px}#fragen{margin-inline:-18px;padding-inline:12px}#ns,#mikro{width:48px}}
-@media(max-width:1000px){.fuehrt,.um.fuehrt{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 32px}.fuehrt li,.um li,.um li:first-child{grid-column:auto;grid-row:auto;border:0;padding:0}
+@media(max-width:1000px){.vgl tbody th{width:36%}.vgl thead th,.vgl thead td{font-size:13px;letter-spacing:-.01em}.fuehrt,.um.fuehrt{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 32px}.fuehrt li,.um li,.um li:first-child{grid-column:auto;grid-row:auto;border:0;padding:0}
 .fuehrt li:first-child{grid-column:1/-1}.fuehrt li:first-child.mb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;align-items:center}.fuehrt li:first-child div>a{margin-top:0}
 .raster{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){section{padding-block:30px}h2{font-size:25px}header{padding-block:16px 6px}nav{gap:20px}
 .zwei,.fuehrt,.um.fuehrt,.paare{grid-template-columns:minmax(0,1fr)}.um li,.um li:first-child{grid-column:1}
-.buehne{padding-top:14px}.spur{gap:12px}.folie{flex-basis:86vw}.folie .bild{height:auto;aspect-ratio:4/5;max-height:58vh}.feld{width:auto;margin:-60px 26px 0 0;padding:16px 16px 0 0}.feld h2{font-size:27px}
+.buehne{padding-top:14px}.spur{gap:12px}.folie{flex-basis:86vw}.folie .bild{height:auto;aspect-ratio:1;max-height:44vh}.feld{width:auto;margin:-60px 26px 0 0;padding:16px 16px 0 0}.feld h2{font-size:27px}
 .fuehrt .mb:not(:first-child),.paare .mb{display:grid;grid-template-columns:112px minmax(0,1fr);gap:14px;align-items:start}
 .raster{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin-inline:calc(-1*max(4vw,18px));padding-inline:max(4vw,18px);scroll-padding-inline:max(4vw,18px)}
 .raster li{flex:0 0 64vw;scroll-snap-align:start}.raster .bild{aspect-ratio:4/3}.paare{gap:18px}.fuehrt,.um.fuehrt{gap:18px}.fuehrt li:first-child.mb{display:block}.fuehrt li:first-child div>a{font-size:22px;margin-top:14px}
@@ -382,7 +409,9 @@ $('zu').onclick=()=>fenster.close();fenster.onclick=e=>{if(e.target===fenster)fe
 
 def seite(meldungen, fehler, quellen, kurse, strom, jetzt):
     themen = [t for t in gruppiere([m for m in meldungen if m['vergleich']]) if len({m['quelle'] for m in t}) > 1]
-    oben = {id(m) for t in themen[:7] for m in t}
+    # zwei Themen aus demselben kleinen Land sind meist dasselbe Ereignis, das größere steht vorn
+    themen = [t for i, t in enumerate(themen) if not any(set(laender(t[0], KLEIN)) & set(laender(u[0], KLEIN)) for u in themen[:i])]
+    oben = {id(m) for t in themen[:10] for m in t}
     rest = [m for m in meldungen if id(m) not in oben]
     vorhanden = {m['quelle'] for m in meldungen}
     spalten = [('dpa', 'dpa')] * ('dpa' in vorhanden) + [
@@ -394,10 +423,11 @@ def seite(meldungen, fehler, quellen, kurse, strom, jetzt):
     nzz = sorted([m for m in rest if m['quelle'] == 'NZZ'], key=lambda m: (
         2 * bool(re.search(r'nzz\.ch/(zuerich|sport|panorama|infoscreens)/', m['link'])) + ('/feuilleton/' in m['link']), not m['bild'], -m['zeit'].timestamp()))
     nzz_wirt = [m for m in nzz if m['wirtschaft'] or m['boerse']][:1]
-    nzz_welt = [m for m in nzz if m not in nzz_wirt][:3]
+    nzz_welt = [m for m in nzz if m not in nzz_wirt][:4]
     # deutsche Redaktionen, internationale Presse und NZZ im Wechsel
-    deutsch = mische([m for m in rest if m['welt'] and m['bild'] and m['bereich'] == 'nachrichten' and m['quelle'] not in ('dpa', 'NZZ')], 4)
-    welt = [m for reihe in zip_longest(deutsch, mische([m for m in bereich('welt') if m['bild']], 8), nzz_welt) for m in reihe if m]
+    deutsch = mische([m for m in rest if m['welt'] and m['bild'] and m['bereich'] == 'nachrichten' and m['quelle'] not in ('dpa', 'NZZ')], 9)
+    welt = [m for reihe in zip_longest(deutsch, mische([m for m in bereich('welt') if m['bild']], 16), nzz_welt) for m in reihe if m]
+    welt = ohne_wiederholung(welt, themen[:10], 15)
     vergeben = {id(m) for m in welt + nzz_wirt}
     technik = {}
     for m in bereich('technik'):
@@ -411,12 +441,13 @@ def seite(meldungen, fehler, quellen, kurse, strom, jetzt):
     linux += mische([m for m in technik.get('Linux', []) if not m['bild']], 6 - len(linux))
     lokal = [m for m in rest if m['lokal'] and '+++' not in m['titel']]
     lokal = mische([m for m in lokal if m['bild']], 4) + mische([m for m in lokal if not m['bild']], 2)
-    wirt = [m for m in rest if id(m) not in vergeben and (m['wirtschaft'] or m['boerse']) and m['bereich'] == 'nachrichten' and m['quelle'] != 'dpa']
+    wirt = [m for m in rest if id(m) not in vergeben and (m['wirtschaft'] or m['boerse']) and m['bereich'] == 'nachrichten' and m['quelle'] != 'dpa'
+            and not re.search(r'\b(Serien?|Kinos?|Filme?|Streaming)\b', m['titel'])]
     wirtschaft = neueste([m for m in wirt if m['quelle'] == 'Handelsblatt'], 3) + nzz_wirt + mische(
-        [m for m in wirt if m['quelle'] != 'Handelsblatt'], 2) + mische(bereich('wirtschaft'), 3)
+        [m for m in wirt if m['quelle'] != 'Handelsblatt'], 2) + mische(bereich('wirtschaft'), 2)
     # Politik und Wirtschaft vor Ratgeberstücken
     dpa = sorted([m for m in rest if m['quelle'] == 'dpa'], key=lambda m: (
-        not any(f'.com/{r}/' in m['link'] for r in ('politik', 'unternehmen', 'finanzen')), -m['zeit'].timestamp()))[:6]
+        not any(f'.com/{r}/' in m['link'] for r in ('politik', 'unternehmen', 'finanzen')), -m['zeit'].timestamp()))[:5]
     stumm = sorted({n for n, _ in fehler})
     return f'''<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Morgenblick</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
@@ -433,11 +464,11 @@ def seite(meldungen, fehler, quellen, kurse, strom, jetzt):
 <h3 class="t">Linux</h3>{liste(linux, jetzt, 6, 'paare')}
 <h3 class="t">Windows</h3>{liste(fach('Windows', 4), jetzt, 4, 'raster')}
 <h3 class="t">IT und Sicherheit</h3>{liste(news('IT und Sicherheit', 8), jetzt, 8, 'raster')}</section>
-<section id="wirtschaft" class="zwei"><div><h2>Wirtschaft</h2>{liste(wirtschaft, jetzt, 1)}</div>
+<section id="wirtschaft" class="zwei"><div><h2>Wirtschaft</h2>{liste(wirtschaft, jetzt, 8, 'spalte')}</div>
 <div><h2>Börse</h2><div style="margin-top:18px">{kurse or '<p>Heute keine Kursdaten erreichbar.</p>'}</div></div></section>
-<div class="grau"><section id="dpa" class="zwei"><div><h2>Neu von der dpa</h2>{liste(dpa, jetzt, 1)}</div>
+<div class="grau"><section id="dpa" class="zwei"><div><h2>Neu von der dpa</h2>{liste(dpa, jetzt, 5, 'spalte')}</div>
 <div><h2>Zahlen des Tages</h2><div style="margin-top:18px">{diagramm_strom(strom) if strom else ''}</div>
-<h3 class="t">Vom Statistischen Bundesamt</h3>{liste(neueste(bereich('zahlen'), 5), jetzt)}</div></section></div>
+<h3 class="t">Vom Statistischen Bundesamt</h3>{liste(neueste(bereich('zahlen'), 3), jetzt)}</div></section></div>
 <section id="thueringen"><h2>Thüringen</h2>{liste(lokal[:4], jetzt, 4, 'fuehrt um')}</section>
 <section id="wissenschaft"><h2>Wissenschaft</h2>{liste(mische(bereich('wissenschaft'), 4), jetzt, 4, 'paare')}</section>
 <footer>{len(meldungen)} Meldungen aus {len(vorhanden)} Quellen. {'Heute nicht erreichbar: ' + e(', '.join(stumm)) + '. ' if stumm else ''}dpa-Meldungen stammen aus dem Handelsblatt-Feed. Texte und Bilder gehören den jeweiligen Redaktionen.</footer>

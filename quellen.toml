@@ -66,6 +66,8 @@ feeds = ["https://www.xda-developers.com/feed/"]
 [[quelle]]
 name = "Science"
 kurz = "Science"
+# Bilder sind für fremde Seiten gesperrt
+ohne_bild = true
 bereich = "wissenschaft"
 stunden = 120
 feeds = ["https://www.science.org/rss/news_current.xml"]
@@ -133,13 +135,14 @@ name = "Financial Times"
 kurz = "FT"
 bereich = "wirtschaft"
 abo = true
-feeds = ["https://www.ft.com/rss/home/international"]
+feeds = ["https://www.ft.com/companies?format=rss", "https://www.ft.com/global-economy?format=rss", "https://www.ft.com/markets?format=rss"]
 
 [[quelle]]
 name = "BBC Business"
 kurz = "BBC"
 bereich = "wirtschaft"
-feeds = ["https://feeds.bbci.co.uk/news/business/rss.xml"]
+stunden = 72
+feeds = ["https://feeds.bbci.co.uk/news/business/economy/rss.xml", "https://feeds.bbci.co.uk/news/business/companies/rss.xml"]
 
 [[quelle]]
 name = "NYT Business"

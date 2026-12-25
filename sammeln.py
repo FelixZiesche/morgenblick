@@ -52,6 +52,19 @@ def finde_zeit(item):
     return zeit if zeit.tzinfo else zeit.replace(tzinfo=timezone.utc)
 
 
+def verkleinere(url):
+    """Fragt handygroße Fassungen an, wo der Server der Redaktion sie anbietet. Spart unterwegs Datenvolumen."""
+    for muster, ersatz in (
+        (r'(nzz\.ch/.+)\?width=200&height=200', r'\1?width=1000&height=1000'),  # im Feed steht nur ein Vorschaubild
+        (r'((?:tagesschau|mdr)\.de/.+\?width=)1920', r'\g<1>960'),
+        (r'(futurecdn\.net/\w+)-\d+-80\.(\w+)$', r'\1-970-80.\2.webp'),
+        (r'(platform\.theverge\.com/.+\?.+)', r'\1&w=900'),
+        (r'(xdaimages\.com/[^?]+).*', r'\1?q=60&fit=crop&w=900'),
+        (r'(9to5google\.com/.+[?&]w=)1\d{3}', r'\g<1>900')):
+        url = re.sub(muster, ersatz, url)
+    return url
+
+
 def finde_bild(item):
     kandidaten = [(int(m.get('width') or 0), m.get('url')) for m in item.iter(MEDIA + 'content')
                   if (m.get('type') or 'image').startswith('image')]
@@ -66,10 +79,15 @@ def finde_bild(item):
             treffer = re.search(r'src="([^"]+)"', img)
             if treffer and not re.search(r'(width|height)="[01]"', img):  # Zählpixel auslassen
                 kandidaten.append((100, treffer[1]))
+    # Größen, die der Artikel selbst anbietet: die kleinste, die auf dem Handy noch scharf ist
+    groessen = {}
+    for satz in re.findall(r'srcset="([^"]+)"', ' '.join(k.text or '' for k in item)):
+        liste = [(int(b), u) for u, b in re.findall(r'(https://\S+) (\d+)w', satz)]
+        for _, u in liste:
+            groessen[u] = min([x for x in liste if x[0] >= 700], default=(0, u))[1]
     for _, url in sorted(kandidaten, key=lambda k: -k[0]):
         if sichere_url(url):
-            # die NZZ liefert ihr Vorschaubild auf Anfrage auch größer
-            return re.sub(r'(nzz\.ch/.+)\?width=200&height=200', r'\1?width=1000&height=1000', sichere_url(url))
+            return verkleinere(sichere_url(groessen.get(url, url)))
     return ''
 
 
@@ -99,11 +117,13 @@ def lies_feed(quelle, url):
         if quelle['bereich'] == 'technik' and (WERBUNG.search(titel) or re.search(r'/(bestenlisten|deals?|angebote)/', link)):
             continue
         plus = any((k.text or '') in ('H_PLUS', 'paid') for k in item) or '(g+)' in titel or '/pro/' in link or quelle.get('abo', False)
-        titel = titel.replace('(g+) ', '')
+        titel = re.sub(r' - (?=\S)', ' – ', re.sub(r'\(g\+\) | ?\[(Gallery|Video|Updated?|U)\]', '', titel))
         # "Dachzeile: Überschrift" bzw. "Dachzeile - Überschrift" (DLF, NZZ) trennen
-        teile = re.split(r': | - ', titel, maxsplit=1)
+        teile = re.split(r': | – ', titel, maxsplit=1) if quelle['kurz'] in ('DLF', 'NZZ') else titel.split(': ', 1)
         kopf, rest = teile if (
             len(teile) == 2 and len(teile[0]) < 60 and len(teile[1]) > 20 and re.match(r'[^a-zäöü]', teile[1]) and quelle['bereich'] != 'zahlen') else ('', titel)
+        if len(kopf) > 5 and kopf.isupper():  # INTERVIEW, LIVE-TICKER
+            kopf = kopf.title()
         dpa = text(item.findtext(DC + 'creator')) == 'dpa'
         meldungen.append(dict(
             quelle='dpa' if dpa else quelle['name'], kurz='dpa' if dpa else quelle['kurz'], via=quelle['name'],
