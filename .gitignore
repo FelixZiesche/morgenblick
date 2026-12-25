@@ -1,0 +1,14 @@
+# Nur der Bauplan kommt ins Netz, keine Ausgaben und keine Schlüssel
+*
+!.gitignore
+!.github/
+!.github/workflows/
+!.github/workflows/morgenblick.yml
+!app/
+!app/*
+!morgenblick.py
+!pwa.py
+!sammeln.py
+!zahlen.py
+!quellen.toml
+!lebenszeichen.txt

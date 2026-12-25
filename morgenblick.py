@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""Baut die tägliche Nachrichtenübersicht heute.html aus den Feeds in quellen.toml.
+
+Aufruf:  python3 morgenblick.py            Seite bauen
+         python3 morgenblick.py --oeffnen  Seite bauen und im Browser zeigen
+         python3 morgenblick.py --claude   zusätzlich claude-seite.html bauen (zum Veröffentlichen als Claude-Seite)
+"""
+import hashlib
+import json
+import sys
+import tomllib
+import webbrowser
+from datetime import datetime, timezone
+from html import escape
+from pathlib import Path
+
+from sammeln import gruppiere, sammle
+from zahlen import BERLIN, eurokurs, sp500, strompreis
+
+ORDNER = Path(__file__).resolve().parent
+# Die Claude-Seite darf keine fremden Bilder laden und zeigt nur Überschriften mit Link, keine Texte der Redaktionen
+NUR_TEXT = False
+WOCHENTAGE = 'Montag Dienstag Mittwoch Donnerstag Freitag Samstag Sonntag'.split()
+MONATE = 'Januar Februar März April Mai Juni Juli August September Oktober November Dezember'.split()
+
+
+def e(s):
+    return escape(str(s), quote=True)
+
+
+def kennung(m):
+    return hashlib.sha1(m['link'].encode()).hexdigest()[:12]
+
+
+def ref(m):
+    return f'href="{e(m["link"])}" data-a="{kennung(m)}"'
+
+
+def kurz(s, n):
+    return s if len(s) <= n else s[:n].rsplit(' ', 1)[0].rstrip(' ,;:–-') + ' …'
+
+
+def zahl(x, stellen=1):
+    return f'{x:,.{stellen}f}'.translate(str.maketrans(',.', '.,'))
+
+
+def datum(d):
+    return f'{WOCHENTAGE[d.weekday()]}, {d.day}. {MONATE[d.month - 1]} {d.year}'
+
+
+def wann(m, jetzt):
+    z = m['zeit'].astimezone(BERLIN)
+    tage = (jetzt.date() - z.date()).days
+    if m['bereich'] in ('wissenschaft', 'zahlen'):
+        return f'{z.day}.{z.month}.'
+    return f'{z:%H:%M}' if tage <= 0 else f'gestern {z:%H:%M}' if tage == 1 else f'{z.day}.{z.month}.'
+
+
+def schlagzeile(m, n=130):
+    """Hausformat "Thema: Aussage", das Thema fett."""
+    if m['kopf'] and len(m['kopf']) + len(m['titel']) < n:
+        return f'<b>{e(m["kopf"])}:</b> {e(m["titel"])}'
+    return e(kurz(m['titel'], n))
+
+
+def teaser(m, n):
+    return '' if NUR_TEXT else f'<p>{e(kurz(m["teaser"], n))}</p>'
+
+
+def bild(m, klasse=''):
+    if NUR_TEXT:
+        return ''
+    # Bilder kommen direkt vom Server der Quelle und werden nicht kopiert
+    innen = (f'<img src="{e(m["bild"])}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
+             if m['bild'] else '')
+    return f'<span class="bild {klasse}"><b>{e(m["kurz"])}</b>{innen}</span>'
+
+
+def quellenlinks(thema):
+    je_quelle = {}
+    for m in thema:
+        je_quelle.setdefault(m['quelle'], m)
+    return '<p class="quellen">' + ''.join(
+        f'<a {ref(m)} data-t="{e(m["titel"])}">{e(m["kurz"])}</a>' for m in je_quelle.values()) + '</p>'
+
+
+def buehne(themen):
+    folien = ''.join(f'''<article class="folie"><a {ref(t[0])} tabindex="-1" aria-hidden="true">{bild(t[0])}</a><div class="feld">
+<h2><a {ref(t[0])}>{schlagzeile(t[0])}</a></h2>{teaser(t[0], 125)}{quellenlinks(t)}{'' if NUR_TEXT or not t[0]['bild'] else f'<p class="klein">Bild: {e(t[0]["foto"])}</p>'}</div></article>''' for t in themen)
+    marken = ''.join(f'<button type="button" aria-label="Thema {i}: {e(t[0]["titel"])}"></button>' for i, t in enumerate(themen, 1))
+    return f'<section id="top" class="buehne" aria-label="Topthemen"><div class="spur" tabindex="0">{folien}</div><div class="marken">{marken}</div></section>'
+
+
+def vergleich(themen, spalten):
+    kopf = ''.join(f'<th scope="col"><span>{e(k)}</span></th>' for _, k in spalten)
+    zeilen = ''
+    for t in themen:
+        zellen = ''
+        for i, (name, _) in enumerate(spalten):
+            m = next((m for m in t if m['quelle'] == name), None)
+            tip = f'{name}: {m["titel"]}' if m else ''
+            zellen += (f'<td style="--i:{i}"><a {ref(m)} data-k="{e(m["kurz"])}" data-t="{e(tip)}" aria-label="{e(tip)}"></a></td>' if m
+                       else '<td><i></i></td>')
+        n = len({m['quelle'] for m in t})
+        zeilen += f'<tr><th scope="row">{schlagzeile(t[0], 95)}</th>{zellen}<td class="n">{n}</td></tr>'
+    return f'''<section class="vgl"><h2><span class="lang">Worüber die meisten berichten</span><span class="kurz">Auch bei mehreren Quellen</span></h2>
+<p>Ein Punkt heißt: Diese Quelle berichtet über das Thema. Tippe darauf zum Lesen.</p>
+<div class="scroll"><table><thead><tr><td></td>{kopf}<th scope="col" class="n"><span>Quellen</span></th></tr></thead>
+<tbody>{zeilen}</tbody></table></div></section>'''
+
+
+def liste(meldungen, jetzt, mit_bild=0, art=''):
+    aus = ''
+    for i, m in enumerate(meldungen):
+        foto = f'<a {ref(m)} tabindex="-1" aria-hidden="true">{bild(m)}</a>' if i < mit_bild and not NUR_TEXT else ''
+        aus += f'''<li{' class="mb"' if foto else ''}>{foto}<div><a {ref(m)}>{schlagzeile(m, 110)}</a>{teaser(m, 200) if 'fuehrt' in art and not i else ''}
+<small>{e(m['quelle'])}, {e(wann(m, jetzt))}{', Abo' if m['plus'] else ''}</small></div></li>'''
+    return f'<ul class="{art}">{aus}</ul>' if aus else '<p class="klein">Heute nichts Neues.</p>'
+
+
+def mische(meldungen, n):
+    """Reihum aus jeder Quelle, damit eine fleißige Redaktion nicht alles füllt."""
+    stapel = {}
+    for m in sorted(meldungen, key=lambda m: m['zeit'], reverse=True):
+        stapel.setdefault(m['via'], []).append(m)
+    aus = []
+    while len(aus) < n and any(stapel.values()):
+        aus += [s.pop(0) for s in stapel.values() if s]
+    return aus[:n]
+
+
+def diagramm_linie(kurs):
+    reihe, st = kurs['werte'], kurs['stellen']
+    werte = [w for _, w in reihe]
+    tief, hoch = min(werte), max(werte)
+    punkt = lambda i, w: (i / (len(reihe) - 1) * 100, 94 - (w - tief) / ((hoch - tief) or 1) * 88)
+    linie = ' '.join(f'{x:.2f},{y:.2f}' for x, y in (punkt(i, w) for i, w in enumerate(werte)))
+    felder = ''.join(f'<i data-t="{d.day}.{d.month}.: {zahl(w, st)} {kurs["einheit"]}"></i>' for d, w in reihe)
+    x, y = punkt(len(werte) - 1, werte[-1])
+    diff = (werte[-1] / werte[0] - 1) * 100
+    a, z = reihe[0][0], reihe[-1][0]
+    return f'''<figure><h3>{kurs['titel'].format(zahl(werte[-1], st))}</h3>
+<p>{'plus' if diff >= 0 else 'minus'} {zahl(abs(diff))} Prozent seit {a.day}.{a.month}.</p>
+<div class="linie"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Verlauf von {a.day}.{a.month}. bis {z.day}.{z.month}., zwischen {zahl(tief, st)} und {zahl(hoch, st)} {kurs['einheit']}">
+<polyline points="{linie}"/></svg><b style="left:{x:.1f}%;top:{y:.1f}%"></b><div class="felder">{felder}</div></div>
+<div class="achse"><span>{a.day}.{a.month}.</span><span>{zahl(tief, st)} bis {zahl(hoch, st)}</span><span>{z.day}.{z.month}.</span></div>
+<figcaption>{kurs['quelle']}, letzter Handelstag {z.day}.{z.month}.</figcaption></figure>'''
+
+
+def diagramm_strom(reihe):
+    werte = [w for _, w in reihe]
+    tief, hoch = min(0, min(werte)), max(0, max(werte))
+    spanne = (hoch - tief) or 1
+    billig, teuer = min(reihe, key=lambda r: r[1]), max(reihe, key=lambda r: r[1])
+    balken = ''.join(
+        f'<i{" class=tief" if h == billig[0] else ""} style="--i:{h}" data-t="{h} bis {h + 1} Uhr: {zahl(w)} Cent">'
+        f'<b style="height:{abs(w) / spanne * 100:.1f}%;bottom:{(min(w, 0) - tief) / spanne * 100:.1f}%"></b></i>' for h, w in reihe)
+    return f'''<figure><h3>Strom ist um {billig[0]} Uhr am billigsten</h3>
+<p>{zahl(billig[1])} Cent je Kilowattstunde, um {teuer[0]} Uhr sind es {zahl(teuer[1])} Cent</p>
+<div class="balken" role="img" aria-label="Börsenstrompreis nach Stunde">{balken}</div>
+<div class="achse"><span>0 Uhr</span><span>12 Uhr</span><span>24 Uhr</span></div>
+<figcaption>Börsenpreis heute, ohne Steuern und Netzentgelte. Quelle: SMARD, Bundesnetzagentur</figcaption></figure>'''
+
+
+BEREICHE = [('top', 'Top'), ('welt', 'Welt'), ('presse', 'International'), ('wirtschaft', 'Wirtschaft'), ('dpa', 'dpa'), ('technik', 'Technik'), ('thueringen', 'Thüringen'), ('wissenschaft', 'Wissenschaft')]
+
+# GodTeacher-Hausstil: weiß, schwarz, Graustufen, Google Sans; Blau höchstens einmal je Abschnitt und nie als Fläche
+STIL = '''
+:root{color-scheme:light;--ink:#000;--leise:#595959;--hell:#eee;--kopf:#d9d9d9;--linie:#a6a6a6;--fein:#d9d9d9;--akz:#0062a1}
+*{box-sizing:border-box;min-width:0}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.5 "Google Sans","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+a{color:inherit;text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+a:focus-visible{outline:3px solid var(--akz);outline-offset:2px}b{font-weight:700}
+h1,h2,h3{line-height:1.2;margin:0;text-wrap:pretty}h2{font-size:28px;font-weight:700}h3{font-size:20px;font-weight:400}
+p{margin:0}small,.klein,figcaption{font-size:14px;color:var(--leise)}
+header,section,footer{padding-inline:max(4vw,18px)}@media(min-width:1360px){header,section,footer{padding-inline:calc(50vw - 620px)}}
+header{display:flex;flex-wrap:wrap;gap:2px 20px;align-items:baseline;padding-block:22px 18px}
+header h1{font-size:28px;font-weight:700}header p{color:var(--leise)}
+section{padding-block:44px}
+.bild{display:block;position:relative;overflow:clip;background:var(--hell);color:var(--leise);aspect-ratio:16/9;border-radius:6px}
+.bild b{position:absolute;inset:0;display:grid;place-items:center;font-size:15px}
+.bild img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.quellen{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.quellen a{font-size:14px;line-height:20px;padding:4px 10px;border-radius:6px;background:var(--hell)}
+nav{position:sticky;top:0;z-index:4;display:flex;gap:24px;overflow-x:auto;scrollbar-width:none;background:#fff;border-bottom:1px solid var(--fein);padding-inline:max(4vw,18px)}
+@media(min-width:1360px){nav{padding-inline:calc(50vw - 620px)}}nav a{flex:none;padding:13px 0 10px;color:var(--leise);font-weight:500;border-bottom:3px solid transparent;transition:color .2s,border-color .2s}
+nav a:hover{text-decoration:none;color:#000}nav a[aria-current]{color:#000;border-color:#000}section{scroll-margin-top:50px}
+.buehne{padding:22px 0 0}.spur{--rand:max(4vw,18px);display:flex;gap:20px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:var(--rand);padding-inline:var(--rand);scrollbar-width:none}
+@media(min-width:1360px){.spur{--rand:calc(50vw - 620px)}}.spur:focus-visible{outline:3px solid var(--akz);outline-offset:-3px}
+.folie{flex:0 0 min(76vw,960px);scroll-snap-align:start;scroll-snap-stop:always}.folie .bild{aspect-ratio:auto;height:clamp(340px,44vw,500px)}.folie>a:empty{display:none}
+.feld{position:relative;width:min(640px,86%);margin-top:-64px;background:#fff;border-radius:0 6px 0 0;padding:22px 28px 0 0}.feld h2{font-size:clamp(28px,3.5vw,42px);font-weight:400;line-height:1.12;margin-bottom:12px}.feld .klein{margin-top:12px}
+.marken{display:flex;gap:6px;max-width:340px;margin:14px max(4vw,18px) 0}@media(min-width:1360px){.marken{margin-left:calc(50vw - 620px)}}
+.marken button{flex:1;min-height:32px;border:0;background:none;padding:0}.marken button::before{content:"";display:block;height:4px;border-radius:2px;background:var(--kopf);transition:background .25s}.marken [aria-current]::before{background:#000}
+.vgl>p{color:var(--leise);margin:6px 0 20px}
+.kurz{display:none}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}
+.vgl th,.vgl td{padding:0;border-bottom:1px solid var(--linie);text-align:center;height:48px}
+.vgl tbody th{text-align:left;font-weight:400;line-height:1.3;padding:8px 14px;width:46%}
+.vgl thead th,.vgl thead td{height:38px;font-size:14px;font-weight:700;background:var(--kopf);border:0}
+.vgl td a{display:grid;place-items:center;height:48px;min-width:26px}.vgl td a::after{content:"";width:18px;height:18px;border-radius:50%;background:var(--ink)}
+.vgl td a:hover::after{outline:3px solid var(--kopf)}.vgl td i{display:block;width:4px;height:4px;border-radius:50%;background:var(--linie);margin:auto}
+.vgl tbody tr:first-child td a::after{background:var(--akz)}.vgl .n{font-weight:700;font-size:20px}.vgl thead .n{font-size:14px;padding-right:10px}
+.grau{background:var(--hell)}.grau li{border-color:var(--linie)}.zwei{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px 56px}
+ul{list-style:none;margin:18px 0 0;padding:0}li{padding:12px 0;border-top:1px solid var(--fein)}li:first-child{border-top:0}
+li div>a{display:block;line-height:1.35}li small{display:block;margin-top:3px}li p{margin:6px 0;color:var(--leise)}
+.zwei .mb{padding-top:0}.zwei .mb .bild{margin-bottom:12px}.zwei .mb div>a{font-size:20px;line-height:1.3}
+.raster{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px}.raster li{border:0;padding:0}.raster .bild{margin-bottom:10px}
+.fuehrt{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:44px;align-items:start}
+.fuehrt li:first-child{grid-row:1/span 9;padding:0}.fuehrt li:first-child div>a{font-size:24px;line-height:1.2;margin-top:16px}
+.fuehrt li:nth-child(2){border-top:0;padding-top:0}.um.fuehrt{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}.um li{grid-column:1}.um li:first-child{grid-column:2}
+.fuehrt .mb:not(:first-child),.paare .mb{display:grid;grid-template-columns:128px minmax(0,1fr);gap:16px;align-items:start}
+.paare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 44px}.paare li{border:0;padding:0}.paare p{display:none}
+figure{margin:0 0 36px}figure h3,h3.t{font-size:20px;font-weight:700}figure p{margin:2px 0 16px;color:var(--leise)}
+.linie{position:relative;height:180px}.linie svg{position:absolute;inset:0;width:100%;height:100%}
+polyline{fill:none;stroke:var(--ink);stroke-width:2.5;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.linie>b{position:absolute;width:14px;height:14px;margin:-7px;border-radius:50%;background:var(--ink)}
+.felder{position:absolute;inset:0;display:flex}.felder i{flex:1}.felder i.hier{background:linear-gradient(#000,#000) center/1px 100% no-repeat}.felder,.balken{touch-action:pan-y;cursor:crosshair}
+.balken{display:flex;gap:2px;height:180px}.balken i{flex:1;position:relative}.balken b{position:absolute;inset-inline:0;background:var(--linie)}
+.balken .tief b{background:var(--akz)}.balken i.hier b{background:#000}
+.achse{display:flex;justify-content:space-between;font-size:14px;color:var(--leise);margin:8px 0 4px}
+.bewegt .vgl td a::after{transform:scale(0)}.bewegt .vgl .da td a::after{transform:none;transition:transform .4s cubic-bezier(.3,1.5,.5,1) calc(var(--i)*45ms)}
+.bewegt .linie svg{clip-path:inset(-9px 100% -9px 0)}.bewegt .da .linie svg{clip-path:inset(-9px 0 -9px 0);transition:clip-path 1.1s cubic-bezier(.5,0,.2,1)}
+.bewegt .linie>b{transform:scale(0)}.bewegt .da .linie>b{transform:none;transition:transform .35s cubic-bezier(.3,1.6,.5,1) 1s}
+.bewegt .balken b{transform:scaleY(0);transform-origin:bottom}.bewegt .da .balken b{transform:none;transition:transform .5s cubic-bezier(.2,.8,.3,1) calc(var(--i)*22ms)}
+@supports(animation-timeline:view()){.bewegt .folie img{scale:1.14;animation:gleiten linear both;animation-timeline:view(inline)}}@keyframes gleiten{from{translate:6% 0}to{translate:-6% 0}}
+.bewegt #lesen[open]:not(.wachsen){animation:rein .3s cubic-bezier(.2,.8,.3,1)}@keyframes rein{from{translate:0 40px;opacity:0}}
+.bewegt #verlauf div{animation:rein .25s ease-out}::view-transition-group(foto){animation-duration:.38s;animation-timing-function:cubic-bezier(.3,.8,.3,1)}
+#mikro.an{animation:puls 1.4s ease-in-out infinite}@keyframes puls{50%{box-shadow:0 0 0 6px var(--kopf)}}
+footer{padding-block:24px 32px;color:var(--leise);font-size:14px;border-top:1px solid var(--fein)}
+#tip{position:fixed;z-index:9;pointer-events:none;background:#000;color:#fff;font-size:14px;line-height:1.35;padding:7px 11px;border-radius:6px;max-width:290px;opacity:0}
+button{font:inherit;font-weight:500;min-height:48px;border-radius:6px;border:1px solid #000;background:#fff;color:#000;padding:0 18px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--akz);outline-offset:2px}
+button svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#leiste{display:none;position:sticky;bottom:0;z-index:5;gap:8px;justify-content:center;background:#fff;border-top:1px solid var(--linie);padding:10px max(4vw,18px) calc(10px + env(safe-area-inset-bottom))}
+.fragbar #leiste{display:flex}#nf{flex:0 1 420px;background:#000;color:#fff}#ns,#mikro{flex:none;width:56px;padding:0}[hidden]{display:none!important}
+#lesen{margin:0 0 0 auto;width:min(620px,100vw);max-width:none;height:100dvh;max-height:none;border:0;padding:0 28px;background:#fff;color:#000;overflow-y:auto}
+#lesen[open]{display:flex;flex-direction:column}#lesen>*{flex:none}#lesen::backdrop{background:#0009}
+#lesen h2{font-size:28px;font-weight:400;margin-bottom:6px}#lq{color:var(--leise);margin-bottom:20px}
+#lb:not(:empty){margin:0 -28px 22px}#lb .bild{aspect-ratio:2/1;border-radius:0}#lb:empty+h2{margin-top:24px;padding-right:60px}
+#zu{position:sticky;top:12px;align-self:flex-end;z-index:2;width:48px;margin-bottom:-48px;padding:0}
+#fragen{display:flex;gap:8px;margin:auto -28px 0;padding:10px 28px calc(10px + env(safe-area-inset-bottom));position:sticky;bottom:0;background:#fff;border-top:1px solid var(--linie)}
+#frage{flex:1;min-height:48px;font:inherit;border-radius:6px;border:1px solid var(--leise);background:#fff;color:#000;padding:0 14px}
+#fragen button:last-child,#mikro.an{background:#000;color:#fff}#mikro.an svg{fill:currentColor}
+#verlauf div{white-space:pre-line;font-size:17px;line-height:1.6;margin-bottom:18px}#verlauf .ich{font-weight:500;background:var(--hell);padding:10px 16px;border-radius:6px;width:fit-content;margin-left:auto}
+#verlauf:empty+.unten{display:none}.voll{background:#000;color:#fff;margin-bottom:18px}#verlauf .wart{color:var(--leise)}.unten{display:flex;gap:18px;align-items:center;margin:4px 0 24px}.unten a{font-weight:500;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:480px){#lesen{padding-inline:18px}#lb:not(:empty){margin-inline:-18px}#lesen h2{font-size:25px}#fragen{margin-inline:-18px;padding-inline:12px}#ns,#mikro{width:48px}}
+@media(max-width:1000px){.fuehrt,.um.fuehrt{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 32px}.fuehrt li,.um li,.um li:first-child{grid-column:auto;grid-row:auto;border:0;padding:0}
+.fuehrt li:first-child{grid-column:1/-1}.fuehrt li:first-child.mb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;align-items:center}.fuehrt li:first-child div>a{margin-top:0}
+.raster{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){section{padding-block:30px}h2{font-size:25px}header{padding-block:16px 6px}nav{gap:20px}
+.zwei,.fuehrt,.um.fuehrt,.paare{grid-template-columns:minmax(0,1fr)}.um li,.um li:first-child{grid-column:1}
+.buehne{padding-top:14px}.spur{gap:12px}.folie{flex-basis:86vw}.folie .bild{height:auto;aspect-ratio:4/5;max-height:58vh}.feld{width:auto;margin:-60px 26px 0 0;padding:16px 16px 0 0}.feld h2{font-size:27px}
+.fuehrt .mb:not(:first-child),.paare .mb{display:grid;grid-template-columns:112px minmax(0,1fr);gap:14px;align-items:start}
+.raster{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin-inline:calc(-1*max(4vw,18px));padding-inline:max(4vw,18px);scroll-padding-inline:max(4vw,18px)}
+.raster li{flex:0 0 64vw;scroll-snap-align:start}.raster .bild{aspect-ratio:4/3}.paare{gap:18px}.fuehrt,.um.fuehrt{gap:18px}.fuehrt li:first-child.mb{display:block}.fuehrt li:first-child div>a{font-size:22px;margin-top:14px}
+.fuehrt .mb:not(:first-child) .bild,.paare .bild{aspect-ratio:4/3}
+.vgl table,.vgl tbody{display:block}.vgl thead,.vgl td:has(i),.vgl td.n{display:none}.vgl tr{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--fein);padding:12px 0}
+.vgl tbody th{flex:0 0 100%;height:auto;border:0;padding:0 0 4px}.vgl td{border:0;height:auto}.vgl td a{height:auto;min-width:0}
+.vgl td a::after,.vgl tbody tr:first-child td a::after{content:attr(data-k);width:auto;height:auto;border-radius:6px;background:var(--hell);color:#000;font-size:14px;line-height:20px;padding:5px 10px}
+.vgl>p,.vgl .lang,.vgl:not(:has(tr:nth-child(8))),.vgl tbody tr:nth-child(-n+7){display:none}.vgl .kurz{display:inline}.vgl h2{margin-bottom:8px}}
+'''
+
+SCHRIFT = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400..700&display=swap">'
+
+MIKRO = '''<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>'''
+LESEFENSTER = f'''<div id="leiste"><button id="nf" type="button">Nachfragen</button><button id="ns" type="button" aria-label="Mit Sprache nachfragen">{MIKRO}</button></div>
+<dialog id="lesen" aria-labelledby="lt"><button id="zu" aria-label="Schließen">✕</button>
+<div id="lb"></div><h2 id="lt"></h2><p id="lq"></p><div id="verlauf" aria-live="polite"></div>
+<p class="unten"><button id="vor" type="button">Vorlesen</button><a id="orig" target="_blank" rel="noopener noreferrer">Original lesen</a></p>
+<form id="fragen"><button id="mikro" type="button" aria-label="Sprechen">{MIKRO}</button><input id="frage" autocomplete="off" maxlength="1000" enterkeyhint="send" placeholder="Frag nach …" aria-label="Deine Frage">
+<button>Fragen</button></form></dialog>'''
+
+SKRIPT = r'''
+const tip=document.getElementById('tip');
+const titel=m=>{const t=document.getElementById('lt'),b=document.createElement('b');b.textContent=m.kopf?m.kopf+': ':'';t.replaceChildren(b,m.titel)};
+const zeig=(f,touch)=>{document.querySelector('.hier')?.classList.remove('hier');const kurve=f?.closest('.felder,.balken');if(!f||touch&&!kurve){tip.style.opacity=0;return}
+if(kurve)f.classList.add('hier');tip.textContent=f.dataset.t;const r=f.getBoundingClientRect(),b=tip.getBoundingClientRect();
+tip.style.left=Math.max(8,Math.min(innerWidth-b.width-8,r.left+r.width/2-b.width/2))+'px';
+tip.style.top=(r.top>b.height+62?r.top-b.height-6:r.bottom+6)+'px';tip.style.opacity=1};
+document.addEventListener('pointerover',z=>zeig(z.target.closest?.('[data-t]'),z.pointerType==='touch'));document.addEventListener('focusin',z=>zeig(z.target.closest('[data-t]')));
+// mit dem Finger über Kurven und Balken fahren
+document.addEventListener('pointermove',z=>{if(z.pointerType==='touch'&&z.target.closest?.('.felder,.balken'))zeig(document.elementFromPoint(z.clientX,z.clientY)?.closest('[data-t]'),true)});
+addEventListener('scroll',()=>tip.style.opacity=0,{passive:true});
+const ruhig=matchMedia('(prefers-reduced-motion:reduce)').matches,sanft=ruhig?'auto':'smooth';
+if(!ruhig){document.documentElement.classList.add('bewegt');const da=new IntersectionObserver(l=>l.forEach(x=>{if(x.isIntersecting){x.target.classList.add('da');da.unobserve(x.target)}}),{threshold:.35});
+document.querySelectorAll('.vgl tbody tr,figure').forEach(x=>da.observe(x))}
+// Topthemen: Marken zeigen, wo man ist, und springen
+const spur=document.querySelector('.spur');if(spur){const folien=[...spur.children],marken=[...document.querySelectorAll('.marken button')];
+const hier=i=>marken.forEach((m,k)=>m.toggleAttribute('aria-current',k===i));hier(0);
+spur.addEventListener('scroll',()=>{const ende=spur.scrollLeft+spur.clientWidth>spur.scrollWidth-4,x=spur.scrollLeft+spur.clientWidth*.3;hier(ende?folien.length-1:Math.max(0,folien.findLastIndex(f=>f.offsetLeft-spur.offsetLeft<x)))},{passive:true});
+marken.forEach((m,i)=>m.addEventListener('click',()=>spur.scrollTo({left:folien[i].offsetLeft-folien[0].offsetLeft,behavior:sanft})))}
+// Bereichsleiste
+const leiste=document.querySelector('nav'),ziele=[...leiste.children].map(a=>[a,document.getElementById(a.hash.slice(1))]).filter(([a,z])=>z||a.remove());
+const wo=()=>{const unten=innerHeight+scrollY>document.documentElement.scrollHeight-8,akt=unten?ziele.at(-1):ziele.findLast(([,z])=>z.getBoundingClientRect().top<innerHeight*.35)||ziele[0];
+if(!akt||akt[0].hasAttribute('aria-current'))return;ziele.forEach(([a])=>a.toggleAttribute('aria-current',a===akt[0]));leiste.scrollTo({left:akt[0].offsetLeft-leiste.clientWidth/2+akt[0].offsetWidth/2,behavior:sanft})};
+addEventListener('scroll',wo,{passive:true});wo();
+leiste.addEventListener('click',e=>{const z=ziele.find(([a])=>a===e.target);if(!z)return;e.preventDefault();z[0].hash==='#top'?scrollTo({top:0,behavior:sanft}):z[1].scrollIntoView({behavior:sanft})});
+
+// Lesefenster: nur wenn die Seite vom lokalen Dienst kommt, sonst führen Klicks direkt zum Artikel
+const $=i=>document.getElementById(i),fenster=$('lesen'),schluessel=document.querySelector('meta[name=schluessel]')?.content;
+const dienst=window.dienst||schluessel&&{sw:'/sw.js',artikel:id=>fetch('/artikel/'+id,{headers:{'X-Schluessel':schluessel}}).then(r=>r.ok?r.json():Promise.reject()),
+async*frage(id,verlauf,signal){const r=await fetch('/frage',{method:'POST',signal,headers:{'Content-Type':'application/json','X-Schluessel':schluessel},body:JSON.stringify({id,verlauf})});
+if(!r.ok)throw Error(await r.text());const l=r.body.pipeThrough(new TextDecoderStream).getReader();for(let s;!(s=await l.read()).done;)yield s.value}};
+if(dienst){
+navigator.serviceWorker?.register(dienst.sw).catch(()=>{});
+let id,verlauf=[],abbruch,gespraech=false,hoerer=null;
+const blase=(t,k='')=>{const d=document.createElement('div');d.className=k;d.textContent=t;$('verlauf').append(d);return d};
+const still=()=>{speechSynthesis.cancel();$('vor').textContent='Vorlesen'};
+const sprich=(t,danach)=>{still();const stimme=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('de')).sort((a,b)=>/Google/.test(b.name)-/Google/.test(a.name))[0];
+// satzweise, weil Chrome lange Texte sonst abbricht
+const saetze=t.match(/[^.!?\n]+[.!?]*[\s]*/g)||[t];$('vor').textContent='Stopp';
+saetze.forEach((s,i)=>{const u=new SpeechSynthesisUtterance(s);u.lang='de-DE';if(stimme)u.voice=stimme;
+if(i===saetze.length-1)u.onend=()=>{$('vor').textContent='Vorlesen';danach?.()};speechSynthesis.speak(u)})};
+const sende=async(frage)=>{abbruch?.abort();const ab=abbruch=new AbortController;still();
+if(frage){verlauf.push({rolle:'nutzer',text:frage});blase(frage,'ich')}
+const d=blase(frage?'Claude denkt nach …':'Claude liest den Artikel …','wart');let t='';
+try{for await(const s of dienst.frage(id,verlauf,ab.signal)){t+=s;d.className='';d.textContent=t}
+if(!t.trim())throw Error('Es kam keine Antwort.');
+verlauf.push({rolle:'claude',text:t});if(gespraech)sprich(t,()=>gespraech&&hoere())}
+catch(x){if(ab.signal.aborted){d.remove();return}d.className='wart';d.textContent=x.knopf?x.message:'Das hat nicht geklappt: '+x.message;if(frage)verlauf.pop();
+if(x.knopf){const b=document.createElement('button');b.type='button';b.className='voll';b.textContent=x.knopf;b.onclick=x.tun;$('verlauf').append(b)}gespraech=false;knopf()}};
+const Erkennung=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Erkennung)$('mikro').hidden=$('ns').hidden=true;document.body.classList.add('fragbar');
+const knopf=()=>{$('mikro').classList.toggle('an',gespraech);$('mikro').setAttribute('aria-label',gespraech?'Gespräch beenden':'Sprechen');$('frage').placeholder=hoerer?'Ich höre zu …':'Frag nach …'};
+const hoere=()=>{still();const h=hoerer=new Erkennung;h.lang='de-DE';h.interimResults=true;let fertig='';
+h.onresult=e=>{const a=[...e.results];$('frage').value=a.map(x=>x[0].transcript).join('');if(a.at(-1).isFinal)fertig=$('frage').value.trim()};
+h.onerror=e=>{gespraech=false;if(e.error==='not-allowed')blase('Das Mikrofon ist für diese Seite nicht freigegeben.','wart')};
+h.onend=()=>{if(hoerer!==h)return;hoerer=null;if(fertig&&fenster.open){$('frage').value='';sende(fertig)}else gespraech=false;knopf()};h.start();knopf()};
+const ende=()=>{gespraech=false;const h=hoerer;hoerer=null;h?.abort();still();knopf()};
+const oeffne=async(kennung,m,von)=>{tip.style.opacity=0;let neu;const bauen=async()=>{id=kennung;verlauf=[];$('verlauf').replaceChildren();$('frage').value='';$('lq').textContent=m.quelle;titel(m);$('orig').hidden=!m.link;$('orig').href=m.link;
+$('lb').replaceChildren();if(m.bild){const s=neu=document.createElement('span'),i=new Image;s.className='bild';i.referrerPolicy='no-referrer';i.alt='';i.onerror=()=>s.remove();i.src=m.bild;s.append(i);$('lb').append(s);
+if(von){von.style.viewTransitionName='';s.style.viewTransitionName='foto';await Promise.race([i.decode().catch(()=>{}),new Promise(r=>setTimeout(r,400))])}}
+fenster.classList.toggle('wachsen',!!von);fenster.showModal();fenster.scrollTop=0};
+if(!m.bild||ruhig||!document.startViewTransition)von=null;if(!von)return bauen();
+von.style.viewTransitionName='foto';const t=document.startViewTransition(bauen);t.finished.finally(()=>{if(neu)neu.style.viewTransitionName=''});await t.updateCallbackDone};
+document.addEventListener('click',e=>{const a=e.target.closest('a[data-a]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();
+dienst.artikel(a.dataset.a).then(async m=>{const b=a.closest('.folie,li')?.querySelector('.bild:has(img)');await oeffne(a.dataset.a,m,b&&b.querySelector('img').src===m.bild?b:null);$('zu').focus();sende()}).catch(()=>window.open(a.href,'_blank','noopener'))});
+const zumTag=()=>oeffne('heute',{titel:'Was möchtest du wissen?',quelle:'Frag zu den Nachrichten von heute, getippt oder gesprochen.',kopf:'',link:''});
+$('nf').onclick=()=>{zumTag();$('frage').focus()};$('ns').onclick=()=>{zumTag();gespraech=true;hoere()};
+$('fragen').onsubmit=e=>{e.preventDefault();const f=$('frage').value.trim();if(f){$('frage').value='';sende(f)}};
+$('mikro').onclick=()=>{if(gespraech)ende();else{gespraech=true;hoere()}};
+$('vor').onclick=()=>{if($('vor').textContent==='Stopp')ende();else{const t=verlauf.findLast(v=>v.rolle==='claude');if(t)sprich(t.text)}};
+$('zu').onclick=()=>fenster.close();fenster.onclick=e=>{if(e.target===fenster)fenster.close()};fenster.onclose=()=>{abbruch?.abort();ende()};
+}
+'''
+
+
+def seite(meldungen, fehler, quellen, kurse, strom, jetzt):
+    themen = [t for t in gruppiere([m for m in meldungen if m['vergleich']]) if len({m['quelle'] for m in t}) > 1]
+    oben = {id(m) for t in themen[:7] for m in t}
+    rest = [m for m in meldungen if id(m) not in oben]
+    vorhanden = {m['quelle'] for m in meldungen}
+    spalten = [('dpa', 'dpa')] * ('dpa' in vorhanden) + [
+        (q['name'], q['kurz']) for q in quellen if q.get('vergleich') and q['name'] in vorhanden]
+    neueste = lambda ms, n: sorted(ms, key=lambda m: m['zeit'], reverse=True)[:n]
+    bereich = lambda b: [m for m in rest if m['bereich'] == b]
+    kurse = ''.join(diagramm_linie(r) for r in kurse if len(r['werte']) > 1)
+    welt = mische([m for m in rest if m['welt'] and m['bereich'] == 'nachrichten' and m['quelle'] != 'dpa'], 7)
+    presse = mische([m for m in bereich('welt') if m['bild']], 7) + mische([m for m in bereich('welt') if not m['bild']], 1)
+    vergeben = {id(m) for m in welt}
+    lokal = [m for m in rest if m['lokal'] and '+++' not in m['titel']]
+    lokal = mische([m for m in lokal if m['bild']], 4) + mische([m for m in lokal if not m['bild']], 2)
+    wirt = [m for m in rest if id(m) not in vergeben and (m['wirtschaft'] or m['boerse']) and m['bereich'] == 'nachrichten' and m['quelle'] != 'dpa']
+    wirtschaft = neueste([m for m in wirt if m['quelle'] == 'Handelsblatt'], 4) + mische(
+        [m for m in wirt if m['quelle'] != 'Handelsblatt'], 2) + mische(bereich('wirtschaft'), 3)
+    # Politik und Wirtschaft vor Ratgeberstücken
+    dpa = sorted([m for m in rest if m['quelle'] == 'dpa'], key=lambda m: (
+        not any(f'.com/{r}/' in m['link'] for r in ('politik', 'unternehmen', 'finanzen')), -m['zeit'].timestamp()))[:6]
+    stumm = sorted({n for n, _ in fehler})
+    return f'''<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Morgenblick</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self' https:;style-src 'unsafe-inline' https://fonts.googleapis.com;font-src https://fonts.gstatic.com;script-src 'unsafe-inline';connect-src 'self';manifest-src 'self';worker-src 'self'">
+{SCHRIFT}<style>{STIL}</style></head><body>
+<header><h1>Morgenblick</h1><p>{datum(jetzt)}, Stand {jetzt:%H:%M} Uhr</p></header>
+<nav aria-label="Bereiche">{''.join(f'<a href="#{i}">{n}</a>' for i, n in BEREICHE)}</nav>
+{buehne(themen[:7]) if themen else ''}
+{vergleich(themen[:10], spalten) if themen else ''}
+<section id="welt"><h2>Weltnachrichten</h2>{liste(welt, jetzt, 7, 'fuehrt')}</section>
+<section id="presse"><h2>Internationale Presse</h2>{liste(presse, jetzt, 8, 'raster')}</section>
+<section id="wirtschaft" class="zwei"><div><h2>Wirtschaft</h2>{liste(wirtschaft, jetzt, 1)}</div>
+<div><h2>Börse</h2><div style="margin-top:18px">{kurse or '<p>Heute keine Kursdaten erreichbar.</p>'}</div></div></section>
+<div class="grau"><section id="dpa" class="zwei"><div><h2>Neu von der dpa</h2>{liste(dpa, jetzt, 1)}</div>
+<div><h2>Zahlen des Tages</h2><div style="margin-top:18px">{diagramm_strom(strom) if strom else ''}</div>
+<h3 class="t">Vom Statistischen Bundesamt</h3>{liste(neueste(bereich('zahlen'), 5), jetzt)}</div></section></div>
+<section id="technik"><h2>Technews</h2>{liste(mische(bereich('technik'), 8), jetzt, 8, 'raster')}</section>
+<section id="thueringen"><h2>Thüringen</h2>{liste(lokal[:4], jetzt, 4, 'fuehrt um')}</section>
+<section id="wissenschaft"><h2>Wissenschaft</h2>{liste(mische(bereich('wissenschaft'), 4), jetzt, 4, 'paare')}</section>
+<footer>{len(meldungen)} Meldungen aus {len(vorhanden)} Quellen. {'Heute nicht erreichbar: ' + e(', '.join(stumm)) + '. ' if stumm else ''}dpa-Meldungen stammen aus dem Handelsblatt-Feed. Texte und Bilder gehören den jeweiligen Redaktionen.</footer>
+<div id="tip" role="status"></div>{LESEFENSTER}<script>{SKRIPT}</script></body></html>'''
+
+
+def versuch(fn, *args):
+    try:
+        return fn(*args)
+    except Exception as grund:
+        print(f'{fn.__name__}: {grund}', file=sys.stderr)
+        return []
+
+
+def tag(themen, erlaubt):
+    """Die wichtigsten Themen des Tages als Grundlage für Fragen ohne bestimmten Artikel."""
+    return {'titel': 'Die Nachrichten von heute', 'kopf': '', 'teaser': '', 'link': '', 'quelle': 'Morgenblick', 'via': '', 'bild': '',
+            'plus': False, 'andere': [k for k in (kennung(t[0]) for t in themen) if k in erlaubt][:30]}
+
+
+def main():
+    config = tomllib.loads((ORDNER / 'quellen.toml').read_text(encoding='utf-8'))
+    utc = datetime.now(timezone.utc)
+    meldungen, fehler = sammle(config['quelle'], config['stunden'], utc)
+    for name, grund in fehler:
+        print(f'{name}: {grund}', file=sys.stderr)
+    if not meldungen:
+        sys.exit('Keine Quelle erreichbar. Die letzte Ausgabe bleibt stehen.')
+    jetzt = utc.astimezone(BERLIN)
+    kurse, strom = [k for k in (versuch(sp500), versuch(eurokurs)) if k], versuch(strompreis, utc)
+    html = seite(meldungen, fehler, config['quelle'], kurse, strom, jetzt)
+    if '--claude' in sys.argv:
+        import claude_seite
+        claude_seite.baue(meldungen, fehler, config['quelle'], kurse, strom, jetzt)
+    # Nachschlagewerk für das Lesefenster (dienst.py)
+    artikel = {kennung(m): {f: m[f] for f in ('titel', 'kopf', 'teaser', 'link', 'quelle', 'via', 'bild', 'plus')} | {'andere': []}
+               for m in meldungen}
+    themen = gruppiere([m for m in meldungen if m['vergleich']])
+    for thema in themen:
+        for m in thema:
+            artikel[kennung(m)]['andere'] = [kennung(x) for x in thema if x is not m][:6]
+    artikel['heute'] = tag(themen, artikel)
+    (ORDNER / 'heute.json').write_text(json.dumps(artikel, ensure_ascii=False), encoding='utf-8')
+    ziel = ORDNER / 'heute.html'
+    (ORDNER / 'archiv').mkdir(exist_ok=True)
+    (ORDNER / 'archiv' / f'{jetzt:%Y-%m-%d}.html').write_text(html, encoding='utf-8')
+    neu = ziel.with_suffix('.neu')
+    neu.write_text(html, encoding='utf-8')
+    neu.replace(ziel)
+    print(f'{len(meldungen)} Meldungen, gespeichert in {ziel}')
+    if '--oeffnen' in sys.argv:
+        webbrowser.open(ziel.as_uri())
+
+
+if __name__ == '__main__':
+    sys.modules['morgenblick'] = sys.modules['__main__']
+    main()

@@ -1,0 +1,201 @@
+# Deine Nachrichtenquellen.
+# Entfernen: Block löschen. Ergänzen: Block kopieren, Feed-Adresse eintragen.
+#
+#   kurz      Spaltenüberschrift in der Themen-Übersicht
+#   bereich   nachrichten | welt (englische Presse) | wirtschaft | region | technik | wissenschaft | zahlen
+#   abo       true = Artikel sind meist nur mit Abo ganz lesbar
+#   vergleich true = zählt mit, wenn verglichen wird, wer worüber berichtet
+#   stunden   wie weit zurück gesucht wird (Standard steht hier drunter)
+
+stunden = 24
+
+# Adresse, unter der dein Handy den Rechner erreicht, z. B. "laptop.tail1234.ts.net". Leer = nur dieser Rechner.
+handy = ""
+
+# Wer fasst zusammen und beantwortet Fragen?
+#   "openrouter"  über deinen OpenRouter-Schlüssel (einmal hinterlegen: python3 dienst.py --schluessel)
+#   "claude-code" über das auf dem Rechner angemeldete Claude Code
+ki = "openrouter"
+modell = "anthropic/claude-sonnet-5.6"    # viel billiger: "anthropic/claude-haiku-5.5"
+
+# ---------- von dir gewünscht ----------
+
+# Das Handelsblatt kennzeichnet dpa-Meldungen in seinem Feed.
+# Sie landen automatisch in einer eigenen Spalte "dpa".
+[[quelle]]
+name = "Handelsblatt"
+kurz = "HB"
+bereich = "nachrichten"
+vergleich = true
+feeds = ["https://www.handelsblatt.com/contentexport/feed/schlagzeilen", "https://www.handelsblatt.com/contentexport/feed/finanzen", "https://www.handelsblatt.com/contentexport/feed/politik"]
+
+[[quelle]]
+name = "SPIEGEL"
+kurz = "Spiegel"
+bereich = "nachrichten"
+vergleich = true
+feeds = ["https://www.spiegel.de/schlagzeilen/index.rss", "https://www.spiegel.de/ausland/index.rss"]
+
+[[quelle]]
+name = "NZZ"
+kurz = "NZZ"
+bereich = "nachrichten"
+vergleich = true
+feeds = ["https://www.nzz.ch/recent.rss", "https://www.nzz.ch/startseite.rss", "https://www.nzz.ch/wirtschaft.rss", "https://www.nzz.ch/finanzen.rss", "https://www.nzz.ch/international.rss"]
+
+[[quelle]]
+name = "OTZ"
+kurz = "OTZ"
+bereich = "region"
+vergleich = true
+feeds = ["https://www.otz.de/rss"]
+
+[[quelle]]
+name = "Golem"
+kurz = "Golem"
+bereich = "technik"
+vergleich = true
+feeds = ["https://rss.golem.de/rss.php?feed=RSS2.0"]
+
+[[quelle]]
+name = "XDA Developers"
+kurz = "XDA"
+bereich = "technik"
+feeds = ["https://www.xda-developers.com/feed/"]
+
+[[quelle]]
+name = "Science"
+kurz = "Science"
+bereich = "wissenschaft"
+stunden = 120
+feeds = ["https://www.science.org/rss/news_current.xml"]
+
+[[quelle]]
+name = "Nature"
+kurz = "Nature"
+bereich = "wissenschaft"
+stunden = 168
+feeds = ["https://www.nature.com/nature.rss"]
+
+# ---------- meine Ergänzungen ----------
+
+# Öffentlich-rechtlich und breit: das Rückgrat für den Themenvergleich
+[[quelle]]
+name = "tagesschau"
+kurz = "ARD"
+bereich = "nachrichten"
+vergleich = true
+feeds = ["https://www.tagesschau.de/index~rss2.xml", "https://www.tagesschau.de/wirtschaft/index~rss2.xml", "https://www.tagesschau.de/wirtschaft/finanzen/index~rss2.xml", "https://www.tagesschau.de/ausland/index~rss2.xml"]
+
+[[quelle]]
+name = "Deutschlandfunk"
+kurz = "DLF"
+bereich = "nachrichten"
+vergleich = true
+feeds = ["https://www.deutschlandfunk.de/nachrichten-100.rss"]
+
+# Der Blick von außen, auf Englisch
+[[quelle]]
+name = "BBC World"
+kurz = "BBC"
+bereich = "welt"
+feeds = ["https://feeds.bbci.co.uk/news/world/rss.xml"]
+
+[[quelle]]
+name = "The Guardian"
+kurz = "Guardian"
+bereich = "welt"
+feeds = ["https://www.theguardian.com/international/rss", "https://www.theguardian.com/world/rss"]
+
+[[quelle]]
+name = "New York Times"
+kurz = "NYT"
+bereich = "welt"
+abo = true
+feeds = ["https://rss.nytimes.com/services/xml/rss/nyt/World.xml"]
+
+[[quelle]]
+name = "France 24"
+kurz = "France 24"
+bereich = "welt"
+feeds = ["https://www.france24.com/en/rss"]
+
+# Blick aus der arabischen Welt, der Feed hat keine Fotos
+[[quelle]]
+name = "Al Jazeera"
+kurz = "Al Jazeera"
+bereich = "welt"
+feeds = ["https://www.aljazeera.com/xml/rss/all.xml"]
+
+# Wirtschaft auf Englisch
+[[quelle]]
+name = "Financial Times"
+kurz = "FT"
+bereich = "wirtschaft"
+abo = true
+feeds = ["https://www.ft.com/rss/home/international"]
+
+[[quelle]]
+name = "BBC Business"
+kurz = "BBC"
+bereich = "wirtschaft"
+feeds = ["https://feeds.bbci.co.uk/news/business/rss.xml"]
+
+[[quelle]]
+name = "NYT Business"
+kurz = "NYT"
+bereich = "wirtschaft"
+abo = true
+feeds = ["https://rss.nytimes.com/services/xml/rss/nyt/Business.xml"]
+
+[[quelle]]
+name = "Ars Technica"
+kurz = "Ars"
+bereich = "technik"
+feeds = ["https://feeds.arstechnica.com/arstechnica/index"]
+
+[[quelle]]
+name = "Quanta Magazine"
+kurz = "Quanta"
+bereich = "wissenschaft"
+stunden = 168
+feeds = ["https://www.quantamagazine.org/feed/"]
+
+# Zweite deutsche Techquelle neben Golem
+[[quelle]]
+name = "heise"
+kurz = "heise"
+bereich = "technik"
+feeds = ["https://www.heise.de/rss/heise-atom.xml"]
+
+# Linkes Gegengewicht zu NZZ und Handelsblatt
+[[quelle]]
+name = "taz"
+kurz = "taz"
+bereich = "nachrichten"
+vergleich = true
+feeds = ["https://taz.de/!p4608;rss/"]
+
+# Zweite Stimme für Thüringen neben der OTZ
+[[quelle]]
+name = "MDR Thüringen"
+kurz = "MDR"
+bereich = "region"
+vergleich = true
+feeds = ["https://www.mdr.de/nachrichten/thueringen/index-rss.xml"]
+
+# Wissenschaft auf Deutsch neben Science und Nature
+[[quelle]]
+name = "Spektrum"
+kurz = "Spektrum"
+bereich = "wissenschaft"
+stunden = 72
+feeds = ["https://www.spektrum.de/alias/rss/spektrum-de-rss-feed/996406"]
+
+# Amtliche Zahlen, praktisch auch für den WR-Unterricht
+[[quelle]]
+name = "Destatis"
+kurz = "Destatis"
+bereich = "zahlen"
+stunden = 120
+feeds = ["https://www.destatis.de/SiteGlobals/Functions/RSSFeed/DE/RSSNewsfeed/Aktuell.xml"]

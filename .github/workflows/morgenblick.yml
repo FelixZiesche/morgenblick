@@ -1,0 +1,42 @@
+name: Morgenblick
+on:
+  schedule:            # UTC, im Winter 4:37 und 5:37 Uhr, im Sommer 5:37 und 6:37 Uhr deutscher Zeit
+    - cron: '37 3 * * *'
+    - cron: '37 4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: morgenblick
+jobs:
+  ausgabe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.seite.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install --quiet --break-system-packages cryptography
+      - run: python3 -B pwa.py
+        env:
+          MORGENBLICK_KEY: ${{ secrets.MORGENBLICK_KEY }}
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: pwa
+      - id: seite
+        uses: actions/deploy-pages@v5
+      # GitHub schaltet Zeitpläne nach 60 Tagen ohne Änderung ab, deshalb einmal im Monat ein Lebenszeichen
+      - if: github.event_name == 'schedule'
+        run: |
+          [ "$(date +%d)" = 01 ] || exit 0
+          date +%F > lebenszeichen.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add lebenszeichen.txt
+          git diff --cached --quiet || { git commit -qm 'Lebenszeichen'; git push -q; }
