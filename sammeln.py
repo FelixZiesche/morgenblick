@@ -60,6 +60,8 @@ def verkleinere(url):
         (r'(futurecdn\.net/\w+)-\d+-80\.(\w+)$', r'\1-970-80.\2.webp'),
         (r'(platform\.theverge\.com/.+\?.+)', r'\1&w=900'),
         (r'(xdaimages\.com/[^?]+).*', r'\1?q=60&fit=crop&w=900'),
+        (r'(newscientist\.com/wp-content/[^?]+)$', r'\1?width=900'),
+        (r'(b-cdn\.net/csz/news)/tmb/', r'\1/800a/'),  # im Feed von Phys.org steht nur ein Vorschaubild
         (r'(9to5google\.com/.+[?&]w=)1\d{3}', r'\g<1>900')):
         url = re.sub(muster, ersatz, url)
     return url
@@ -86,7 +88,7 @@ def finde_bild(item):
         for _, u in liste:
             groessen[u] = min([x for x in liste if x[0] >= 700], default=(0, u))[1]
     for _, url in sorted(kandidaten, key=lambda k: -k[0]):
-        if sichere_url(url):
+        if sichere_url(url) and '.gif' not in url:  # bewegte Bilder sind für unterwegs zu groß
             return verkleinere(sichere_url(groessen.get(url, url)))
     return ''
 
@@ -95,6 +97,10 @@ WEG = re.compile(r'Quiz|rätsel|Horoskop|Blickfang|Podcast|Lotto|Eurojackpot|Bil
 
 # Kaufberatung und Angebote sind in Technik-Feeds keine Nachrichten
 WERBUNG = re.compile(r'\bDeals?\b|Angebot|Rabatt|Schnäppchen|Gewinnspiel|Bestpreis|\d+ ?(%|Prozent) (off|günstiger)|\bbesten \w+ (für|im|bis)|^Die (\d+ )?besten|\bBest [\w ]+ (deals|202\d)|on sale|\[Anzeige|Anzeige\]|^Anzeige', re.I)
+
+
+# Rätsel, Rezensionen, Meinungsstücke und Programmhinweise aus den Wissenschaftsfeeds
+NEBENBEI = re.compile(r"Leser fragen|photo of the day|On this day in|^What does '|^APOD|solve it\?|crossword|\breview:|to Cover|Coverage|Curiosity Blog|^Opinion|night sky|Has Died|obituar|sweepstake", re.I)
 
 
 def lies_feed(quelle, url):
@@ -115,6 +121,9 @@ def lies_feed(quelle, url):
         if re.search(r'/(podcast|raetsel|video)/', link) or quelle['bereich'] == 'welt' and re.search(r'/(sports?|football|lifeandstyle|crosswords)/', link):
             continue
         if quelle['bereich'] == 'technik' and (WERBUNG.search(titel) or re.search(r'/(bestenlisten|deals?|angebote)/', link)):
+            continue
+        if quelle['bereich'] == 'wissenschaft' and (WERBUNG.search(titel) or NEBENBEI.search(titel) or re.search(
+                r'/(entertainment|products?|stargazing|commentisfree|opinion|politics|business|deals?|technik/ukraine)[/-]', link)):
             continue
         plus = any((k.text or '') in ('H_PLUS', 'paid') for k in item) or '(g+)' in titel or '/pro/' in link or quelle.get('abo', False)
         titel = re.sub(r' - (?=\S)', ' – ', re.sub(r'\(g\+\) | ?\[(Gallery|Video|Updated?|U)\]', '', titel))
@@ -139,7 +148,7 @@ def lies_feed(quelle, url):
 
 
 def sammle(quellen, stunden, jetzt):
-    alle, fehler, gesehen = [], [], set()
+    alle, fehler, gesehen = [], [], {}
     with ThreadPoolExecutor(12) as pool:
         laeufe = [(q, pool.submit(lies_feed, q, u)) for q in quellen for u in q['feeds']]
         for q, lauf in laeufe:
@@ -152,8 +161,12 @@ def sammle(quellen, stunden, jetzt):
             for m in ergebnis:
                 schluessel = (m['via'], m['titel'])
                 adresse = m['link'].split('?')[0]  # dieselbe Meldung kann in zwei Feeds eines Hauses stehen
-                if not {schluessel, adresse} & gesehen and ab <= m['zeit'] <= jetzt + timedelta(minutes=30):
-                    gesehen |= {schluessel, adresse}
+                schon = gesehen.get(schluessel) or gesehen.get(adresse)
+                if schon:  # steht sie auch im Wissenschaftsfeed, gehört sie dorthin
+                    if m['bereich'] == 'wissenschaft' and schon['bereich'] in ('nachrichten', 'welt', 'technik'):
+                        schon['bereich'] = 'wissenschaft'
+                elif ab <= m['zeit'] <= jetzt + timedelta(minutes=30):
+                    gesehen[schluessel] = gesehen[adresse] = m
                     alle.append(m)
     return alle, fehler
 

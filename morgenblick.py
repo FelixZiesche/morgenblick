@@ -176,6 +176,45 @@ def rubrik(m):
     return haus if haus in ('KI', 'Linux') else 'Sonstiges' if haus else 'IT und Sicherheit'
 
 
+# Fachgebiete der Wissenschaftsseite, Reihenfolge = Reihenfolge auf der Seite
+GEBIETE = {
+    'Weltraum': r'Weltraum|Weltall|\bAll\b|\bNASA|\bESA\b|\bISS\b|SpaceX|Starship|Raumfahrt|Raumsonde|Rakete|Astronaut|Teleskop|Telescope|Hubble|\bWebb\b|JWST|Galaxi|Planet(en|s|ary)?\b|Exoplanet|Komet|Comet|Asteroid|Supermond|\bMond|\bMoon|Lunar|\bMars\b|Merkur|Mercury|Saturn|Jupiter|\bStern(e|en)?\b|\bStars?\b|Universum|Universe|Urknall|Big Bang|Cosmic|Kosmos|Kosmisch|Spacecraft|Orbit|Black Hole|Schwarze[sn]? Loch|Dunkle[rn]? Materie|Dark Matter|\bspace\b',
+    'Medizin und Mensch': r'Medizin|Medical|Gesund|Health|Krebs|Cancer|Tumor|Virus|Viren|Ebola|Masern|Impf|Vaccin|Krank|Disease|Patient|Demen[zt]|Alzheimer|Gehirn|\bBrain|Neuron|Therap|Arznei|Medikament|\bDrug|Antibioti|Schlaf|\bSleep|Ernährung|\bDiet|\bEssen\b|Festessen|Herz|\bHeart|Schwanger|Pregnan|Breast|Diabetes|Psych|Doctor|Ärzt|Hirn|Infektion|Infection|Kidney|\bPain|Schmerz|Hair-loss|Vision loss',
+    'Natur und Umwelt': r'Klima|Climate|Umwelt|\bTiere?\b|Animal|Species|Tierart|\bArten|\bVögel|Vogel|\bBirds?\b|Fisch|\bFish|\bWal(e|en)?\b|Whale|Shark|\bHai|Insekt|Insect|Mosquito|Pflanz|\bPlants?\b|\bWald|Forest|\bMeere?\b|Ozean|Ocean|Fossil|Dinosaur|Mammut|Mammoth|Mammal|Säugetier|Amphib|Vulkan|Volcan|Erdbeben|Earthquake|\bWetter|Weather|Storm|Biodivers|Artenschutz|Korallen|Coral|Chimp|Affen|Monkey|\bHunde?\b|\bDogs?\b|\bCats?\b|Katze|Wolf|Bären|\bBears?\b|Skorpion|Mistletoe|Hopfen|Tecton|Gletscher|Glacier|\bIce\b|Arcti|Antar[ck]ti|creatures',
+}
+DEUTSCH = {'SPIEGEL', 'tagesschau', 'NZZ', 'scinexx', 'Spektrum'}
+
+
+def gebiet(m):
+    return m['rubrik'] or next((g for g, muster in GEBIETE.items() if re.search(muster, m['kopf'] + ' ' + m['titel'], re.I)), '')
+
+
+def wissenschaft(meldungen, jetzt):
+    """Worüber mehrere Redaktionen berichten, steht vorn. Jedes Ereignis kommt nur einmal vor, danach nach Fachgebiet."""
+    themen = gruppiere(meldungen)
+    einmal = [t[0] for t in themen]
+    mit_foto = [m for m in einmal if m['bild']]
+    mehrfach = [t[0] for t in themen if t[0]['bild'] and len({m['quelle'] for m in t}) > 1][:2]
+    rest = [m for m in mit_foto if m not in mehrfach]
+    paare = zip_longest(mische([m for m in rest if m['quelle'] in DEUTSCH], 5), mische([m for m in rest if m['quelle'] not in DEUTSCH and not m['rubrik']], 5))
+    vorn, namen = [], set()
+    for m in mehrfach + [m for paar in paare for m in paar if m]:
+        # "Starship" auf Deutsch und auf Englisch ist dasselbe Ereignis
+        eigen = {w.lower() for w in re.findall(r'\b[A-Z][A-Za-zÄÖÜäöüß]{5,}', m['kopf'] + ' ' + m['titel'])}
+        if len(vorn) < 7 and not eigen & namen:
+            vorn.append(m)
+            namen |= eigen
+    weg = {id(m) for m in vorn}
+    aus = liste(vorn, jetzt, 7, 'fuehrt')
+    for g in [*GEBIETE, 'Weitere Forschung']:
+        fach = mische([m for m in mit_foto if id(m) not in weg and (gebiet(m) or 'Weitere Forschung') == g], 6)
+        if len(fach) > 1:
+            weg |= {id(m) for m in fach}
+            aus += f'<h3 class="t">{g}</h3>' + liste(fach[:len(fach) // 2 * 2], jetzt, 6, 'raster')
+    mehr = mische([m for m in einmal if id(m) not in weg and not m['bild']], 8)
+    return aus + (f'<h3 class="t">Aus Fachzeitschriften und Magazinen</h3>{liste(mehr, jetzt, 0, "paare")}' if mehr else '')
+
+
 def diagramm_linie(kurs):
     reihe, st = kurs['werte'], kurs['stellen']
     werte = [w for _, w in reihe]
@@ -300,8 +339,8 @@ button svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:cur
 #verlauf div{white-space:pre-line;font-size:17px;line-height:1.6;margin-bottom:18px}#verlauf .ich{font-weight:500;background:var(--hell);padding:10px 16px;border-radius:6px;width:fit-content;margin-left:auto}
 #fragen{flex-wrap:wrap}#gespr{flex:1 0 100%;display:flex;gap:8px}#reden{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;background:var(--ink);color:var(--bg)}#reden svg{fill:currentColor;flex:none;margin:0}
 #fragen:has(#gespr:not([hidden])) button:last-child{background:var(--hell);color:var(--ink)}#reden[data-s=hoert] svg{animation:hoeren 1.1s ease-in-out infinite}#reden[data-s=denkt] span{animation:denken 1.4s ease-in-out infinite}@keyframes hoeren{50%{scale:1.35}}@keyframes denken{50%{opacity:.45}}
-#app{border:0;background:none;padding:0;font-weight:500;text-decoration:underline;text-underline-offset:3px}
-#technik h3{margin:44px 0 18px}#technik .nur+h3{margin-top:0}.fuehrt+.raster{margin-top:32px}
+#app,#ls{border:0;background:none;padding:0;font-weight:500;text-decoration:underline;text-underline-offset:3px}
+#technik h3,#wissenschaft h3{margin:44px 0 18px}#technik .nur+h3{margin-top:0}.fuehrt+.raster{margin-top:32px}
 #verlauf:empty+.unten{display:none}.voll{background:var(--ink);color:var(--bg);margin-bottom:18px}#verlauf .wart{color:var(--leise)}.unten{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;margin:4px 0 24px}.unten a{font-weight:500;text-decoration:underline;text-underline-offset:3px}
 #brief{margin:0;width:100vw;max-width:none;height:100dvh;max-height:none;border:0;padding:0;background:var(--bg);color:var(--ink);overflow:clip}#brief::backdrop{background:var(--bg)}
 #brief[open]{display:flex;flex-direction:column}#bl{flex:none;display:flex;gap:5px;padding:calc(12px + env(safe-area-inset-top)) 18px 10px}
@@ -320,6 +359,9 @@ button svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:cur
 #bu .merk{width:56px;min-height:48px;margin:0;border:1px solid var(--ink);color:var(--ink)}#bu .merk svg{width:24px;height:24px}.schluss #bb,.schluss #bq{display:none}.schluss #bt{padding-top:34px}.schluss #bh{padding-right:60px}
 @media(min-width:761px){#bt{padding-inline:max(4vw,28px)}#bh{font-size:34px}#bs>span{font-size:25px}.schluss #bs{max-width:720px}}
 @media(min-width:761px) and (orientation:landscape){#brief[open]:not(.schluss){display:grid;grid-template:auto minmax(0,1fr) auto auto/3fr 2fr}#brief:not(.schluss) #bl{grid-column:1/-1}#brief:not(.schluss) #bb{grid-row:2/-1}#bzu{right:18px}#bt{padding-top:70px}}
+#bs2,#ls{white-space:nowrap}#stimmen{margin:auto auto 0;width:min(560px,100vw);max-width:none;max-height:88dvh;border:0;border-radius:12px 12px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);overflow-y:auto}#stimmen::backdrop{background:#0009}
+#stimmen h2{font-size:25px;padding-right:60px}#stimmen>p{color:var(--leise);margin:6px 0 14px}#szu{position:absolute;right:12px;top:12px;width:48px;padding:0}#sliste button{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:2px 14px;align-items:center;width:100%;min-height:64px;text-align:left;font-weight:400;border:0;border-top:1px solid var(--fein);border-radius:0;padding:10px 0}
+#sliste i{grid-row:1/3;width:22px;height:22px;border-radius:50%;border:2px solid var(--leise)}#sliste [aria-checked=true] i{border:7px solid var(--ink)}#sliste small{grid-column:2;margin:0}#sliste em{grid-column:3;grid-row:1/3;font-style:normal;font-size:14px;color:var(--leise)}#shinweis{color:var(--ink)!important}#shinweis:empty{display:none}
 @media(max-width:480px){#lesen{padding-inline:18px}#lb:not(:empty){margin-inline:-18px}#lesen h2{font-size:25px}#fragen{margin-inline:-18px;padding-inline:12px}#ns,#mikro{width:48px}}
 @media(max-width:1000px){.vgl tbody th{width:36%}.vgl thead th,.vgl thead td{font-size:13px;letter-spacing:-.01em}.fuehrt,.um.fuehrt{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 32px}.fuehrt li,.um li,.um li:first-child{grid-column:auto;grid-row:auto;border:0;padding:0}
 .fuehrt li:first-child{grid-column:1/-1}.fuehrt li:first-child.mb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;align-items:center}.fuehrt li:first-child div>a{margin-top:0}
@@ -348,11 +390,12 @@ BRIEFING = f'''<dialog id="brief" aria-label="Dein Morgen zum Anhören"><div id=
 <div id="bk"><button id="bz" type="button" aria-label="Voriges Thema"><svg viewBox="0 0 24 24"><path d="M18 6v12l-8.500-6zM6 6v12"/></svg></button>
 <button id="bp" type="button" aria-label="Abspielen">{PLAY}<svg class="pa" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 6v12M15.500 6v12" stroke-width="4"/></svg></button>
 <button id="bw" type="button" aria-label="Nächstes Thema"><svg viewBox="0 0 24 24"><path d="M6 6v12l8.500-6zM18 6v12"/></svg></button></div>
-<div id="bu"><button id="bf" type="button">{MIKRO}<span>Nachfragen</span></button></div></dialog>'''
+<div id="bu"><button id="bf" type="button">{MIKRO}<span>Nachfragen</span></button><button id="bs2" type="button">Stimme</button></div></dialog>
+<dialog id="stimmen" aria-labelledby="sh"><button id="szu" type="button" aria-label="Schließen">✕</button><h2 id="sh">Wer soll sprechen?</h2><p>Tippe auf eine Stimme, um sie zu hören und auszuwählen. Der Preis gilt ungefähr für ein Briefing.</p><p id="shinweis" role="status"></p><div id="sliste" role="radiogroup" aria-labelledby="sh"></div></dialog>'''
 LESEFENSTER = f'''<div id="leiste"><button id="nf" type="button">Nachfragen</button><button id="ns" type="button" aria-label="Mit Sprache nachfragen">{MIKRO}</button></div>
 <dialog id="lesen" aria-labelledby="lt"><button id="zu" aria-label="Schließen">✕</button>
 <div id="lb"></div><h2 id="lt"></h2><p id="lq"></p><div id="verlauf" aria-live="polite"></div>
-<p class="unten"><button id="vor" type="button">Vorlesen</button><a id="orig" target="_blank" rel="noopener noreferrer">Original lesen</a><button id="app" type="button" hidden>In die Claude-App</button></p>
+<p class="unten"><button id="vor" type="button">Vorlesen</button><a id="orig" target="_blank" rel="noopener noreferrer">Original lesen</a><button id="app" type="button" hidden>In die Claude-App</button><button id="ls" type="button" hidden>Stimme</button></p>
 <form id="fragen"><div id="gespr" hidden><button id="reden" type="button">{MIKRO}<span></span></button><button id="schluss" type="button" hidden>Beenden</button></div>
 <button id="mikro" type="button" aria-label="Sprechen">{MIKRO}</button><input id="frage" autocomplete="off" maxlength="1000" enterkeyhint="send" placeholder="Frag nach …" aria-label="Deine Frage">
 <button>Fragen</button></form></dialog><template id="zeichen">{ZEICHEN}</template>{BRIEFING}'''
@@ -410,10 +453,41 @@ $('schluss').hidden=s==='aus';$('frage').placeholder=s==='hoert'?'Sprich einfach
 // Bildschirm anlassen, solange gesprochen wird
 const licht=an=>{hell=an;if(!an){wach?.release().catch(()=>{});wach=null}else if(!wach||wach.released)navigator.wakeLock?.request('screen').then(w=>hell?wach=w:w.release()).catch(()=>{})};
 const besteStimme=()=>speechSynthesis.getVoices().filter(v=>v.lang.startsWith('de')).sort((a,b)=>/Google|Natural/.test(b.name)-/Google|Natural/.test(a.name))[0];
-const still=()=>{lauf++;if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();$('vor').textContent='Vorlesen'};
+// Natürliche Stimme: Rohton mit 24.000 Werten je Sekunde, der schon spielt, während der Rest noch entsteht
+const RATE=24000;let tonwerk=null,klang=null,tonweg='';
+const ton=()=>{tonwerk??=new AudioContext({sampleRate:RATE});if(tonwerk.state==='suspended')tonwerk.resume();return tonwerk};
+let wahl=localStorage.getItem('mb-stimme');if(!dienst.stimmen?.[wahl])wahl=Object.keys(dienst.stimmen||{})[0]||'handy';
+const natuerlich=()=>!!dienst.stimmen?.[wahl]?.modell&&!tonweg&&!!localStorage.getItem('mb-openrouter')&&!!window.AudioContext;
+// Holt einen Text als Ton. Mit Ablage bleibt er auf dem Gerät, Nochmalhören kostet dann nichts.
+const lade=(text,wer=wahl,ablage='')=>{const q={text,wer,teile:[],laenge:0,pausen:[],fertig:false,fehler:null,hoerer:new Set,ab:new AbortController};let leise=0;
+const nimm=b=>{const roh=new Int16Array(b),t=Float32Array.from(roh,x=>x/32768);
+for(let i=0;i+480<=t.length;i+=480){let h=0;for(let j=i;j<i+480;j+=4)h=Math.max(h,Math.abs(t[j]));const wo=q.laenge+i;if(h<.014){if(!leise)leise=wo||1}else{if(leise&&wo-leise>RATE*.16)q.pausen.push([leise,wo]);leise=0}}
+q.teile.push(t);q.laenge+=t.length;q.hoerer.forEach(f=>f())};
+(async()=>{try{let lager,schl;if(ablage&&window.caches){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(wer+'|'+JSON.stringify(dienst.stimmen[wer])+'|'+text));schl=new URL('ton/'+[...new Uint8Array(h)].slice(0,16).map(x=>x.toString(16).padStart(2,'0')).join(''),location.href).href;
+lager=await caches.open(ablage).catch(()=>null);const da=await lager?.match(schl);if(da)nimm(await da.arrayBuffer())}
+if(!q.laenge){let rest=new Uint8Array(0);const alles=[],weg=ganz=>{const n=ganz?rest.length&~1:Math.floor(rest.length/4800)*4800;if(n){const b=rest.slice(0,n);rest=rest.slice(n);alles.push(b);nimm(b.buffer)}};
+for await(const x of dienst.sprich(text,wer,q.ab.signal)){const n=new Uint8Array(rest.length+x.length);n.set(rest);n.set(x,rest.length);rest=n;weg()}weg(true);if(!q.laenge)throw Error('Es kam kein Ton.');
+lager?.put(schl,new Response(new Blob(alles))).catch(()=>{})}}catch(x){q.fehler=x}q.fertig=true;q.hoerer.forEach(f=>f())})();return q};
+const spieleAb=(q,von,danach)=>{const c=ton(),plan=[],knoten=new Set;let i=0,basis=0,naechst=0,aus=false;
+const pruef=()=>{if(!aus&&q.fertig&&i===q.teile.length&&!knoten.size){aus=true;q.hoerer.delete(lauf);danach()}};
+const lauf=()=>{if(aus)return;if(naechst<c.currentTime+.02){if(!q.fertig&&q.laenge-Math.max(basis,von)<RATE*(plan.length?.9:.3))return;naechst=c.currentTime+.06}
+while(i<q.teile.length){const t=q.teile[i++],a=Math.max(0,Math.floor(von)-basis);basis+=t.length;if(a>=t.length)continue;const n=t.length-a,b=c.createBuffer(1,n,RATE),k=c.createBufferSource();b.copyToChannel(a?t.subarray(a):t,0);k.buffer=b;k.connect(c.destination);k.start(naechst);plan.push([naechst,basis-n,n]);naechst+=n/RATE;knoten.add(k);k.onended=()=>{knoten.delete(k);lauf();pruef()}}pruef()};
+const wo=()=>{let p=von;for(const[z,o,n]of plan){if(z>c.currentTime)break;p=o+Math.min(n,(c.currentTime-z)*RATE)}return p};
+q.hoerer.add(lauf);setTimeout(lauf);return{wo,laeuft:()=>plan.length>0,stopp(){const p=wo();aus=true;q.hoerer.delete(lauf);knoten.forEach(k=>{k.onended=null;try{k.stop()}catch{}});knoten.clear();return p}}};
+const still=()=>{lauf++;klang?.();klang=null;if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();$('vor').textContent='Vorlesen'};
 // Spricht Satz für Satz mit, während die Antwort noch entsteht. Punkte in „25. Dezember“ oder „Dr.“ beenden keinen Satz.
 const SATZ=/^[\s\S]*?(?:(?:[^\d\s.]{3,}[.!?]|[!?])["»“)]*\s+(?=[A-ZÄÖÜ„«"\d])|\n+)/;
-const sprecher=danach=>{still();const n=lauf;let puffer='',offen=0,zu=false;const pruef=()=>{if(n===lauf&&zu&&!offen)danach()};
+const sprecher=danach=>natuerlich()?sprecherTon(danach):sprecherHandy(danach);
+// Erst ein kurzes Stück für den schnellen Einstieg, dann größere, damit die Betonung über mehrere Sätze trägt
+const sprecherTon=danach=>{still();const n=lauf;let puffer='',zu=false,reihe=[],spielt=null,erstes=true,ersatz=null;
+klang=()=>{spielt?.k.stopp();[spielt?.q,...reihe].forEach(q=>q?.ab.abort())};
+const schub=eilig=>{if(reihe.length)return;let t='',p=puffer;for(let m;m=p.match(SATZ);p=p.slice(m[0].length)){t+=m[0];if(erstes&&t.length>50)break}if(zu&&!(erstes&&t.length>50)){t+=p;p=''}
+if(!t.trim()||!zu&&!eilig&&t.length<(erstes?50:140))return;erstes=false;puffer=p;reihe.push(lade(t.trim()))};
+const weiter=()=>{if(n!==lauf||spielt||ersatz)return;const q=reihe.shift();if(!q){schub(true);if(reihe.length)return weiter();if(zu&&!puffer.trim())danach();return}
+spielt={q,k:spieleAb(q,0,()=>{if(n!==lauf)return;spielt=null;if(q.fehler&&!q.laenge){const rest=[q,...reihe].map(x=>x.text).join(' ')+' '+puffer;tonFehler(q.fehler);ersatz=sprecherHandy(danach);ersatz.dazu(rest);if(zu)ersatz.ende();return}schub();weiter()})};schub()};
+return{dazu(t){if(ersatz)return ersatz.dazu(t);if(n!==lauf)return;puffer+=t;schub();weiter()},ende(){if(ersatz)return ersatz.ende();if(n!==lauf)return;zu=true;schub();weiter()}}};
+const tonFehler=x=>{tonweg=x.message;if(fenster.open)blase('Die natürliche Stimme geht gerade nicht, deshalb spricht das Handy. '+x.message,'wart')};
+const sprecherHandy=danach=>{still();const n=lauf;let puffer='',offen=0,zu=false;const pruef=()=>{if(n===lauf&&zu&&!offen)danach()};
 const stimme=besteStimme();
 const sag=t=>{if(!t.trim())return;offen++;const u=new SpeechSynthesisUtterance(t.trim());u.lang='de-DE';if(stimme)u.voice=stimme;u.onend=u.onerror=()=>{offen--;pruef()};speechSynthesis.speak(u)};
 return{dazu(t){if(n!==lauf)return;puffer+=t;for(let m;m=puffer.match(SATZ);puffer=puffer.slice(m[0].length))sag(m[0])},ende(){if(n!==lauf)return;sag(puffer);puffer='';zu=true;pruef()}}};
@@ -434,8 +508,8 @@ h.onerror=e=>{if(e.error==='no-speech'||e.error==='aborted')return;pausen=9;blas
 h.onend=()=>{if(hoerer!==h)return;hoerer=null;$('frage').value='';const f=text.trim();if(f&&fenster.open){pausen=0;sende(f)}else if(gespraech&&++pausen<3)hoere();else ende()};
 try{h.start()}catch{ende()}};
 const ende=()=>{gespraech=false;const h=hoerer;hoerer=null;h?.abort();still();stand('aus');licht(false)};
-const beginne=()=>{gespraech=true;pausen=0;licht(true);hoere()};
-const oeffne=async(kennung,m,von)=>{tip.style.opacity=0;let neu;const bauen=async()=>{id=kennung;akt=m;verlauf=[];stand('aus');$('app').hidden=!m.link;$('verlauf').replaceChildren();$('frage').value='';$('lq').replaceChildren(m.quelle);if(m.link)$('lq').append(lesezeichen(kennung,true));titel(m);$('orig').hidden=!m.link;$('orig').href=m.link;
+const beginne=()=>{if(natuerlich())ton();gespraech=true;pausen=0;licht(true);hoere()};
+const oeffne=async(kennung,m,von)=>{tip.style.opacity=0;let neu;const bauen=async()=>{id=kennung;akt=m;verlauf=[];stand('aus');$('app').hidden=!m.link;$('ls').hidden=!dienst.stimmen;$('verlauf').replaceChildren();$('frage').value='';$('lq').replaceChildren(m.quelle);if(m.link)$('lq').append(lesezeichen(kennung,true));titel(m);$('orig').hidden=!m.link;$('orig').href=m.link;
 $('lb').replaceChildren();if(m.bild){const s=neu=document.createElement('span'),i=new Image;s.className='bild';i.referrerPolicy='no-referrer';i.alt='';i.onerror=()=>s.remove();i.src=m.bild;s.append(i);$('lb').append(s);
 if(von){von.style.viewTransitionName='';s.style.viewTransitionName='foto';await Promise.race([i.decode().catch(()=>{}),new Promise(r=>setTimeout(r,400))])}}
 fenster.classList.toggle('wachsen',!!von);fenster.showModal();fenster.scrollTop=0};
@@ -447,7 +521,7 @@ const zumTag=()=>oeffne('heute',{titel:'Was möchtest du wissen?',quelle:'Frag z
 $('nf').onclick=()=>{zumTag();$('frage').focus()};$('ns').onclick=()=>{zumTag();beginne()};
 $('fragen').onsubmit=e=>{e.preventDefault();const f=$('frage').value.trim();if(f){$('frage').value='';sende(f)}};
 $('reden').onclick=()=>{if(!gespraech)beginne();else if(hoerer)hoerer.stop();else{abbrechen();hoere()}};$('schluss').onclick=ende;
-$('vor').onclick=()=>{if($('vor').textContent==='Stopp')return ende();const t=verlauf.findLast(v=>v.rolle==='claude');if(!t)return;ende();const m=sprecher(still);$('vor').textContent='Stopp';m.dazu(t.text);m.ende()};
+$('vor').onclick=()=>{if($('vor').textContent==='Stopp')return ende();const t=verlauf.findLast(v=>v.rolle==='claude');if(!t)return;ende();if(natuerlich())ton();const m=sprecher(still);$('vor').textContent='Stopp';m.dazu(t.text);m.ende()};
 // Übergabe an die Claude-App: dort geht es im Sprachmodus weiter
 $('app').onclick=()=>{const text=`Ich möchte mit dir über diesen Artikel sprechen. Lies ihn bitte zuerst und gib mir dann einen kurzen Einstieg.\n${akt.quelle}: ${akt.kopf?akt.kopf+': ':''}${akt.titel}\n${akt.link}`;
 navigator.share?navigator.share({text}).catch(()=>{}):window.open('https://claude.ai/new?q='+encodeURIComponent(text),'_blank','noopener')};
@@ -472,15 +546,27 @@ document.querySelectorAll('.folie').forEach(x=>{let z=x.querySelector('.klein');
 // Entferntes bleibt stehen, bis man den Reiter verlässt, so lässt sich ein Fehltipp zurücknehmen
 document.addEventListener('click',e=>{const b=e.target.closest('.merk');if(b){e.preventDefault();merke(b.dataset.m).catch(()=>{})}});addEventListener('reiter',zeigeGemerkt);zaehle();zeigeGemerkt();
 
+// Stimme wählen: Antippen spielt eine kurze Probe
+let probe=null,nachWahl=()=>{};
+if(dienst.stimmen){const zeigeStimmen=()=>$('sliste').replaceChildren(...Object.entries(dienst.stimmen).map(([k,v])=>{const b=document.createElement('button'),t=document.createElement('b'),d=document.createElement('small'),p=document.createElement('em');
+b.type='button';b.setAttribute('role','radio');b.setAttribute('aria-checked',k===wahl);t.textContent=v.name;d.textContent=v.art;p.textContent=v.preis;b.append(document.createElement('i'),t,d,p);b.onclick=()=>{waehle(k)};return b}));
+const PROBE='Guten Morgen, schön, dass du da bist. Lass uns mal schauen, was heute wirklich wichtig ist. Und wenn dich etwas interessiert, dann frag einfach nach.';
+const verstumme=()=>{probe?.stopp();probe=null;still()};
+const waehle=k=>{verstumme();wahl=k;tonweg='';try{localStorage.setItem('mb-stimme',k)}catch{}zeigeStimmen();const h=$('shinweis');h.textContent='';if(!dienst.stimmen[k].modell){const m=sprecherHandy(still);m.dazu(PROBE);m.ende();return}
+if(!localStorage.getItem('mb-openrouter')){h.textContent='Dafür muss dein OpenRouter-Konto verbunden sein. Das geht beim ersten Nachfragen zu einer Meldung. Bis dahin spricht dein Handy.';return}
+h.textContent='Die Probe wird geladen …';const q=lade(PROBE,k,'stimme-proben');probe=spieleAb(q,0,()=>{h.textContent=q.fehler?'Diese Stimme geht gerade nicht. '+q.fehler.message:''});q.hoerer.add(()=>{if(q.laenge)h.textContent=''})};
+const stimmenAuf=()=>{zeigeStimmen();$('shinweis').textContent='';$('stimmen').showModal()};$('ls').onclick=()=>{ende();stimmenAuf()};$('bs2').onclick=()=>{nachWahl(true);stimmenAuf()};
+$('szu').onclick=()=>$('stimmen').close();$('stimmen').onclick=e=>{if(e.target===$('stimmen'))$('stimmen').close()};$('stimmen').onclose=()=>{verstumme();nachWahl(false)}}else $('bs2').hidden=true;
+
 // Briefing: Fotos im Vollbild, Claude erzählt, der Text läuft mit
 if(dienst.briefing&&window.speechSynthesis){
-const brief=$('brief'),dauer=t=>900+t.length*64,ausgabe=document.querySelector('header p').textContent;let K=[],k=0,s=0,modus='aus',fertig=false,runde=0,uhr=0,wartet=false,grund=null,liste=[];
+const brief=$('brief'),dauer=t=>900+t.length*64,ausgabe=document.querySelector('header p').textContent;let spieler=null,vorher='',K=[],k=0,s=0,modus='aus',fertig=false,runde=0,uhr=0,wartet=false,grund=null,liste=[];
 $('start').hidden=false;const merkB=lesezeichen('');$('bu').append(merkB);
 const saetze=(t,ganz)=>{const l=[];for(let m;m=t.match(SATZ);t=t.slice(m[0].length))if(m[0].trim())l.push(m[0].trim());if(ganz&&t.trim())l.push(t.trim());return l};
 // Was Claude zur Auswahl bekommt: die ersten Meldungen jedes Reiters, dazu Börse und Strompreis
 const sammle=async()=>{const l=[],nimm=async(wo,name,n)=>{for(const a of document.querySelectorAll(wo)){if(!n)break;const id=a.dataset.a;if(l.some(x=>x.id===id))continue;const m=await dienst.artikel(id).catch(()=>null);if(!m)continue;n--;
 const mehr=(await Promise.all((m.andere||[]).map(i=>dienst.artikel(i).catch(()=>null)))).filter(Boolean);l.push({id,m,name,mehr,quellen:[...new Set([m,...mehr].map(x=>x.quelle))].slice(0,4).join(', ')})}};
-await nimm('.folie h2 a','Topthema',7);await nimm('#welt li div>a','Welt',5);await nimm('#technik li:nth-child(-n+2) div>a','Technik',10);await nimm('#wirtschaft li div>a','Wirtschaft',4);await nimm('#thueringen li div>a','Thüringen',2);await nimm('#wissenschaft li div>a','Wissenschaft',2);
+await nimm('.folie h2 a','Topthema',7);await nimm('#welt li div>a','Welt',5);await nimm('#technik li:nth-child(-n+2) div>a','Technik',10);await nimm('#wirtschaft li div>a','Wirtschaft',4);await nimm('#thueringen li div>a','Thüringen',2);await nimm('#wissenschaft li div>a','Wissenschaft',4);
 document.querySelectorAll('#wirtschaft figure,#dpa figure').forEach(f=>l.push({figur:f,name:'Zahlen',quellen:f.querySelector('figcaption').textContent,text:[...f.querySelectorAll('h3,p')].map(x=>x.textContent).join('. ')}));return l};
 const lies=(text,ganz)=>{const t=text.split(/^[*\s]*#+\s*(?=\d)/m).slice(1);return t.flatMap((x,i)=>{const m=x.match(/^(\d+)[.:)]?\s+(.+)\n([\s\S]*)/),zu=ganz||i<t.length-1,q=m&&liste[m[1]-1];return q?[{...q,titel:m[2].replace(/[*]/g,'').trim(),saetze:saetze(m[3],zu),zu}]:[]})};
 const auftakt=()=>{const h=new Date().getHours(),[tag,datum]=ausgabe.split(',');return{titel:`${tag}: Dein Überblick`,quellen:datum.trim(),zu:true,mosaik:liste.filter(x=>x.m?.bild).slice(0,6),saetze:[h<11?'Guten Morgen!':h<18?'Hallo!':'Guten Abend!',`Das sind die Nachrichten für ${tag}, den ${datum.trim().replace(/ \d{4}$/,'')}.`]}};
@@ -492,9 +578,9 @@ const knopf=()=>{$('bp').dataset.s=modus;$('bp').setAttribute('aria-label',modus
 const fuelle=ms=>{const l=$('bl'),n=fertig?K.length:Math.max(K.length,8);while(l.children.length<n)l.append(document.createElement('i'));while(l.children.length>n)l.lastChild.remove();
 [...l.children].forEach((x,i)=>{const b=x.firstChild||x.appendChild(document.createElement('b')),q=K[i];b.style.transition=i===k&&ms?`transform ${ms}ms linear`:'none';
 b.style.transform=`scaleX(${i<k||modus==='schluss'?1:i>k?0:Math.min(1,(s+(ms?1:0))/(q.zu?q.saetze.length:Math.max(q.saetze.length+1,4)))})`})};
-const halt=()=>{runde++;clearTimeout(uhr);wartet=false;if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();const b=$('bl').children[k]?.firstChild;if(b){b.style.transform=getComputedStyle(b).transform;b.style.transition='none'}};
+const halt=()=>{runde++;clearTimeout(uhr);clearInterval(uhr);wartet=false;if(spieler){K[k].ab=Math.max(0,spieler.wo()-RATE*.25);spieler.stopp();spieler=null}if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();const b=$('bl').children[k]?.firstChild;if(b){b.style.transform=getComputedStyle(b).transform;b.style.transition='none'}};
 const markiere=()=>{const l=$('bs').children;[...l].forEach((x,i)=>x.className=i===s?'jetzt':i<s?'war':'');l[s]?.scrollIntoView({block:'nearest',behavior:sanft})};
-const ergaenze=()=>{const z=$('bs');for(let i=z.children.length;i<K[k].saetze.length;i++){const x=document.createElement('span');x.textContent=K[k].saetze[i]+' ';x.onclick=()=>{halt();s=i;markiere();if(modus==='spricht')uhr=setTimeout(rede,120)};z.append(x)}};
+const ergaenze=()=>{const z=$('bs');for(let i=z.children.length;i<K[k].saetze.length;i++){const x=document.createElement('span');x.textContent=K[k].saetze[i]+' ';x.onclick=()=>{halt();s=i;K[k].sprung=i;markiere();if(modus==='spricht')uhr=setTimeout(rede,120)};z.append(x)}};
 const zeige=()=>{const q=K[k],[a,...b]=q.titel.split(': ');$('bh').replaceChildren(...(b.length?fett(a,b.join(': ')):fett('',a)));$('bq').textContent=q.quellen;$('bs').replaceChildren();$('bt').scrollTop=0;ergaenze();markiere();
 let v;if(q.mosaik){v=document.createElement('div');v.className='mosaik';q.mosaik.forEach((x,i)=>{const f=foto(x.m.bild,x.m.quelle);f.style.setProperty('--i',i);v.append(f)})}else if(q.figur){v=q.figur.cloneNode(true);v.classList.remove('da')}else v=foto(q.m.bild,q.m.quelle);
 const alt=[...$('bb').children];$('bb').append(v);setTimeout(()=>alt.forEach(x=>x.remove()),500);if(q.figur)requestAnimationFrame(()=>requestAnimationFrame(()=>v.classList.add('da')));
@@ -504,7 +590,15 @@ for(const q of K)if(q.id){const li=document.createElement('li'),a=document.creat
 const w=document.createElement('small');w.append(q.m.quelle,lesezeichen(q.id));d.append(t,w);li.className='mb';li.append(a,d);ul.append(li)}
 $('bs').replaceChildren(ul);if(grund){const p=document.createElement('p');p.textContent=grund.knopf?grund.message:'Claude war nicht erreichbar, deshalb nur die Schlagzeilen. '+grund.message;$('bs').prepend(p);if(grund.knopf){const b=document.createElement('button');b.type='button';b.className='voll';b.textContent=grund.knopf;b.onclick=grund.tun;p.after(b)}}
 $('bt').scrollTop=0;fuelle(0);knopf()};
-const rede=()=>{const q=K[k];if(s>=q.saetze.length){if(q.zu&&k+1<K.length){k++;s=0;zeige();uhr=setTimeout(rede,500)}else if(q.zu&&fertig)schluss();else{wartet=true;knopf()}return}
+const LAGER='stimme-'+ausgabe;window.caches?.keys().then(l=>l.forEach(n=>{if(n.startsWith('stimme-')&&n!==LAGER&&n!=='stimme-proben')caches.delete(n)})).catch(()=>{});
+const tonVon=q=>{if(q.ton?.wer!==wahl||q.ton.fehler){q.ton=lade(q.saetze.join(' '),wahl,LAGER);q.ab=0}return q.ton};
+const grenzen=q=>{const t=q.ton,z=q.saetze.map(x=>x.length+6),summe=z.reduce((a,b)=>a+b),ganz=t.fertig?t.laenge:Math.max(t.laenge,summe*RATE/15);let a=0;
+return z.map(n=>{const soll=a/summe*ganz;a+=n;if(!soll)return 0;const nah=t.pausen.filter(p=>Math.abs(p[1]-soll)<RATE*1.4).sort((x,y)=>(y[1]-y[0]-Math.abs(y[1]-soll)*.18)-(x[1]-x[0]-Math.abs(x[1]-soll)*.18))[0];return nah?nah[1]:soll})};
+const redeTon=()=>{const q=K[k];if(!q.zu){wartet=true;return knopf()}const n=++runde,t=tonVon(q);let alt=-1;if(q.sprung!=null&&t.laenge)q.ab=grenzen(q)[q.sprung];else if(q.sprung!=null)q.ab=0;q.sprung=null;
+spieler=spieleAb(t,q.ab||0,()=>{if(n!==runde)return;clearInterval(uhr);spieler=null;if(t.fehler&&!t.laenge){tonFehler(t.fehler);$('bq').textContent='Natürliche Stimme gerade nicht erreichbar. '+t.fehler.message;return rede()}q.ab=0;s=q.saetze.length;rede()});
+uhr=setInterval(()=>{if(n!==runde||!spieler?.laeuft())return;if(K[k+1]?.zu)tonVon(K[k+1]);const g=grenzen(q),p=spieler.wo(),i=Math.max(0,g.findLastIndex(x=>x<=p+RATE*.08));if(i!==alt){alt=s=i;markiere();fuelle(Math.max(300,((g[i+1]??(t.fertig?t.laenge:p+RATE*4))-p)/RATE*1000))}},90)};
+nachWahl=auf=>{if(!brief.open)return;if(auf){vorher=modus;pausiere()}else if(vorher==='spricht'&&modus==='pause')spiele()};
+const rede=()=>{const q=K[k];if(s<q.saetze.length&&natuerlich())return redeTon();if(s>=q.saetze.length){if(q.zu&&k+1<K.length){k++;s=0;zeige();uhr=setTimeout(rede,500)}else if(q.zu&&fertig)schluss();else{wartet=true;knopf()}return}
 const n=++runde,t=q.saetze[s],ms=dauer(t);markiere();fuelle(ms);const fort=()=>{if(n!==runde)return;clearTimeout(uhr);s++;rede()};uhr=setTimeout(fort,ms*2.2+3000); // falls das Handy kein Satzende meldet
 const u=window.satz=new SpeechSynthesisUtterance(t),v=besteStimme();u.lang='de-DE';if(v)u.voice=v;u.onend=fort;u.onerror=()=>{if(n===runde){clearTimeout(uhr);uhr=setTimeout(fort,ms)}};speechSynthesis.speak(u)};
 const nimm=neu=>{K=[K[0],...neu];if(modus==='schluss'||modus==='aus')return;ergaenze();if(wartet){wartet=false;knopf();if(modus==='spricht')rede()}};
@@ -513,10 +607,10 @@ if(alt?.stand===ausgabe){const l=lies(alt.text,true);if(l.length>2){fertig=true;
 try{for await(const t of dienst.briefing(liste)){text+=t;nimm(lies(text,false))}const l=lies(text,true);if(l.length<3)throw Error('Die Antwort war unvollständig.');fertig=true;nimm(l);localStorage.setItem('mb-briefing',JSON.stringify({stand:ausgabe,text}))}
 catch(x){grund=x;const l=lies(text,true);fertig=true;nimm(l.length<3?ersatz():l)}};
 const spiele=()=>{modus='spricht';licht(true);knopf();clearTimeout(uhr);uhr=setTimeout(rede,120)},pausiere=()=>{if(modus!=='spricht')return;halt();modus='pause';licht(false);knopf()};
-const springe=d=>{if(modus==='schluss'){if(d>0)return;modus='spricht';licht(true);k=K.length-1;s=0;halt();zeige();knopf();uhr=setTimeout(rede,120);return}
-halt();if(d<0){if(!s&&k)k--;s=0}else if(k+1<K.length){k++;s=0}else if(fertig)return schluss();else{s=K[k].saetze.length;wartet=true;return knopf()}zeige();knopf();if(modus==='spricht')uhr=setTimeout(rede,250)};
-$('start').onclick=async()=>{ende();tip.style.opacity=0;if(!liste.length)liste=await sammle();if(!K.length||grund){K=[auftakt()];k=s=0;brief.showModal();modus='spricht';zeige();erzeuge()}else{brief.showModal();if(k+1>=K.length&&fertig)k=s=0;s=0;zeige()}spiele()};
-$('bp').onclick=()=>{if(modus==='spricht')return pausiere();if(modus==='schluss'){k=s=0;modus='spricht';zeige()}spiele()};$('bz').onclick=()=>springe(-1);$('bw').onclick=()=>springe(1);
+const springe=d=>{if(modus==='schluss'){if(d>0)return;modus='spricht';licht(true);halt();k=K.length-1;s=0;K[k].ab=0;zeige();knopf();uhr=setTimeout(rede,120);return}
+halt();if(d<0){if(!s&&k)k--;s=0}else if(k+1<K.length){k++;s=0}else if(fertig)return schluss();else{s=K[k].saetze.length;wartet=true;return knopf()}K[k].ab=0;zeige();knopf();if(modus==='spricht')uhr=setTimeout(rede,250)};
+$('start').onclick=async()=>{ende();if(natuerlich())ton();tip.style.opacity=0;if(!liste.length)liste=await sammle();if(!K.length||grund){K=[auftakt()];k=s=0;brief.showModal();modus='spricht';zeige();erzeuge()}else{brief.showModal();if(k+1>=K.length&&fertig)k=0;s=0;K[k].ab=0;zeige()}spiele()};
+$('bp').onclick=()=>{if(modus==='spricht')return pausiere();if(modus==='schluss'){k=s=0;K[0].ab=0;modus='spricht';zeige()}spiele()};$('bz').onclick=()=>springe(-1);$('bw').onclick=()=>springe(1);
 $('bb').onclick=e=>springe(e.clientX-$('bb').getBoundingClientRect().left<$('bb').clientWidth*.35?-1:1);
 // Nachfragen: Claude weiß, was es gerade erzählt hat
 $('bf').onclick=async()=>{const q=K[k],amEnde=modus==='schluss';pausiere();if(q?.id&&!amEnde){const m=await dienst.artikel(q.id),t=q.saetze.join(' ');oeffne(q.id,m);verlauf=[{rolle:'claude',text:t}];blase(t)}else zumTag();if(Erkennung)beginne();else $('frage').focus()};
@@ -540,7 +634,7 @@ def seite(meldungen, fehler, quellen, kurse, strom, jetzt):
     bereich = lambda b: [m for m in rest if m['bereich'] == b]
     kurse = ''.join(diagramm_linie(r) for r in kurse if len(r['werte']) > 1)
     # Die NZZ bekommt feste Plätze in Welt und Wirtschaft: Politik und Hintergründe zuerst, Kultur danach, Lokales aus Zürich zuletzt
-    nzz = sorted([m for m in rest if m['quelle'] == 'NZZ'], key=lambda m: (
+    nzz = sorted([m for m in rest if m['quelle'] == 'NZZ' and m['bereich'] != 'wissenschaft'], key=lambda m: (
         2 * bool(re.search(r'nzz\.ch/(zuerich|sport|panorama|infoscreens)/', m['link'])) + ('/feuilleton/' in m['link']), not m['bild'], -m['zeit'].timestamp()))
     nzz_wirt = [m for m in nzz if m['wirtschaft'] or m['boerse']][:1]
     nzz_welt = [m for m in nzz if m not in nzz_wirt][:4]
@@ -590,7 +684,7 @@ def seite(meldungen, fehler, quellen, kurse, strom, jetzt):
 <div><h2>Zahlen des Tages</h2><div style="margin-top:18px">{diagramm_strom(strom) if strom else ''}</div>
 <h3 class="t">Vom Statistischen Bundesamt</h3>{liste(neueste(bereich('zahlen'), 3), jetzt)}</div></section>
 <section id="thueringen" class="r" data-r="thueringen"><h2 class="nur">Thüringen</h2>{liste(lokal[:4], jetzt, 4, 'fuehrt um')}</section>
-<section id="wissenschaft" class="r" data-r="wissenschaft"><h2 class="nur">Wissenschaft</h2>{liste(mische(bereich('wissenschaft'), 4), jetzt, 4, 'paare')}</section>
+<section id="wissenschaft" class="r" data-r="wissenschaft"><h2 class="nur">Wissenschaft</h2>{wissenschaft(bereich('wissenschaft'), jetzt) if bereich('wissenschaft') else ''}</section>
 <div id="weiter" hidden><button type="button">Weiter mit <b></b></button></div>
 <footer>{len(meldungen)} Meldungen aus {len(vorhanden)} Quellen. {'Heute nicht erreichbar: ' + e(', '.join(stumm)) + '. ' if stumm else ''}dpa-Meldungen stammen aus dem Handelsblatt-Feed. Texte und Bilder gehören den jeweiligen Redaktionen.</footer>
 <div id="tip" role="status"></div>{LESEFENSTER}<script>{SKRIPT}</script></body></html>'''

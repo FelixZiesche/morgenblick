@@ -57,13 +57,24 @@ location.href='https://openrouter.ai/auth?'+new URLSearchParams({callback_url:lo
 const bitte=text=>Object.assign(Error(text),{knopf:'Mit OpenRouter verbinden',tun:verbinden});
 // morgens frisch laden, wenn die App noch offen war
 const geladen=Date.now();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-geladen>2*36e5&&!document.querySelector('dialog[open]'))location.reload()});
-async function*strom(anfrage,signal,hinweis){const k=localStorage.getItem('mb-openrouter');if(!k)throw bitte(hinweis);
-const r=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',signal,headers:{Authorization:'Bearer '+k,'Content-Type':'application/json'},body:JSON.stringify({model:'MODELL',stream:true,provider:{data_collection:'deny'},...anfrage})});
+// Sprecher bei OpenRouter. Die Beschreibung steuert nur die Vortragsweise, keine Stimme ahmt eine bestimmte Person nach.
+const STIMMEN={moderator:{name:'Moderator',art:'Warm und nahbar, wie im Gespräch',preis:'3 Cent',modell:'google/gemini-3.8-flash-tts',stimme:'Algieba',vortrag:'Speak standard German like a warm, attentive talk show host in a relaxed one-to-one conversation. Friendly and genuinely curious, natural conversational pace, small thoughtful pauses, a hint of a smile, subtle emphasis on key words. Never theatrical, never like an advert.'},
+sachlich:{name:'Nachrichtensprecher',art:'Ruhig, klar und sachlich',preis:'3 Cent',modell:'google/gemini-3.8-flash-tts',stimme:'Charon',vortrag:'Speak standard German like an experienced radio news presenter. Calm, clear, trustworthy, steady pace, short pauses between sentences.'},
+denker:{name:'Erzähler',art:'Rau und nachdenklich, mit Pausen',preis:'3 Cent',modell:'google/gemini-3.8-flash-tts',stimme:'Algenib',vortrag:'Speak German in a thoughtful, weighty way, like an experienced lecturer thinking aloud. Unhurried, with deliberate pauses before important words. Serious but kind, intimate rather than loud.'},
+klaus:{name:'Klaus',art:'Klarer deutscher Sprecher',preis:'4 Cent',modell:'microsoft/mai-voice-2.1',stimme:'de-DE-Klaus:MAI-Voice-2.1'},
+george:{name:'George',art:'Warme Erzählstimme',preis:'8 Cent',modell:'elevenlabs/eleven-v4-turbo',stimme:'george'},
+warm:{name:'Moderatorin',art:'Warme Frauenstimme',preis:'3 Cent',modell:'google/gemini-3.8-flash-tts',stimme:'Sulafat',vortrag:'Speak German like a warm, attentive radio host in a relaxed one-to-one conversation. Natural pace, small thoughtful pauses, subtle emphasis. Never theatrical.'},
+handy:{name:'Handystimme',art:'Klingt einfacher, geht auch ohne Konto',preis:'kostenlos'}};
+const ruf=async(pfad,anfrage,signal,hinweis)=>{const k=localStorage.getItem('mb-openrouter');if(!k)throw bitte(hinweis);
+const r=await fetch('https://openrouter.ai/api/v1/'+pfad,{method:'POST',signal,headers:{Authorization:'Bearer '+k,'Content-Type':'application/json'},body:JSON.stringify({provider:{data_collection:'deny'},...anfrage})});
 if(r.status===401){localStorage.removeItem('mb-openrouter');throw bitte('Die Verbindung zu OpenRouter ist abgelaufen.')}
-if(!r.ok)throw Error({402:'Das OpenRouter-Guthaben ist aufgebraucht.',403:'OpenRouter lehnt die Anfrage ab, vielleicht ist das Limit erreicht.',429:'OpenRouter ist gerade überlastet. Bitte gleich noch einmal.'}[r.status]||'OpenRouter meldet Fehler '+r.status+'.');
+if(!r.ok)throw Error({402:'Das OpenRouter-Guthaben ist aufgebraucht.',403:'OpenRouter lehnt die Anfrage ab, vielleicht ist das Limit erreicht.',429:'OpenRouter ist gerade überlastet. Bitte gleich noch einmal.'}[r.status]||'OpenRouter meldet Fehler '+r.status+'.');return r};
+async function*ton(text,wer,signal){const v=STIMMEN[wer],r=await ruf('audio/speech',{model:v.modell,voice:v.stimme,input:text,response_format:'pcm',...(v.vortrag?{instructions:v.vortrag}:{})},signal,'Dafür muss dein OpenRouter-Konto verbunden sein.');
+const l=r.body.getReader();for(let s;!(s=await l.read()).done;)yield s.value}
+async function*strom(anfrage,signal,hinweis){const r=await ruf('chat/completions',{model:'MODELL',stream:true,...anfrage},signal,hinweis);
 const l=r.body.pipeThrough(new TextDecoderStream).getReader();let rest='';
 for(let s;!(s=await l.read()).done;){const z=(rest+s.value).split('\n');rest=z.pop();for(const x of z){if(!x.startsWith('data: {'))continue;const d=JSON.parse(x.slice(6));if(d.error)throw Error('OpenRouter meldet: '+String(d.error.message).slice(0,150));const t=d.choices?.[0]?.delta?.content;if(t)yield t}}}
-return{sw:'sw.js',artikel:async id=>A[id]||Promise.reject(),
+return{sw:'sw.js',stimmen:STIMMEN,sprich:ton,artikel:async id=>A[id]||Promise.reject(),
 frage:(id,verlauf,signal,gesprochen)=>strom({max_tokens:gesprochen?600:1500,
 tools:[{type:'openrouter:web_fetch',parameters:{engine:'openrouter',max_uses:2,max_content_tokens:7000}},{type:'openrouter:web_search',parameters:{max_results:4,max_uses:2}}],
 messages:[{role:'system',content:ANWEISUNG+(gesprochen?GESPRAECH:'')},{role:'user',content:auftrag(id,verlauf[0]?.rolle==='nutzer')},...verlauf.slice(-20).map(v=>({role:v.rolle==='nutzer'?'user':'assistant',content:v.text}))]},signal,

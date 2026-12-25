@@ -195,6 +195,116 @@ bereich = "wissenschaft"
 stunden = 72
 feeds = ["https://www.spektrum.de/alias/rss/spektrum-de-rss-feed/996406"]
 
+# Wissenschaft: Redaktionen mit eigenen Fachleuten, deutsch und international
+[[quelle]]
+name = "SPIEGEL"
+kurz = "Spiegel"
+bereich = "wissenschaft"
+stunden = 72
+feeds = ["https://www.spiegel.de/wissenschaft/index.rss"]
+
+[[quelle]]
+name = "tagesschau"
+kurz = "ARD"
+bereich = "wissenschaft"
+stunden = 120
+feeds = ["https://www.tagesschau.de/wissen/index~rss2.xml"]
+
+[[quelle]]
+name = "NZZ"
+kurz = "NZZ"
+bereich = "wissenschaft"
+stunden = 96
+feeds = ["https://www.nzz.ch/wissenschaft.rss"]
+
+[[quelle]]
+name = "scinexx"
+kurz = "scinexx"
+bereich = "wissenschaft"
+stunden = 72
+feeds = ["https://www.scinexx.de/feed/"]
+
+[[quelle]]
+name = "New Scientist"
+kurz = "New Sci."
+bereich = "wissenschaft"
+stunden = 72
+feeds = ["https://www.newscientist.com/feed/home/"]
+
+[[quelle]]
+name = "Scientific American"
+kurz = "SciAm"
+bereich = "wissenschaft"
+stunden = 72
+feeds = ["https://www.scientificamerican.com/platform/syndication/rss/"]
+
+[[quelle]]
+name = "Science News"
+kurz = "Sci. News"
+bereich = "wissenschaft"
+stunden = 168
+feeds = ["https://www.sciencenews.org/feed"]
+
+[[quelle]]
+name = "Phys.org"
+kurz = "Phys.org"
+bereich = "wissenschaft"
+stunden = 48
+feeds = ["https://phys.org/rss-feed/breaking/"]
+
+[[quelle]]
+name = "Live Science"
+kurz = "Live Sci."
+bereich = "wissenschaft"
+stunden = 72
+feeds = ["https://www.livescience.com/feeds/all"]
+
+[[quelle]]
+name = "The Guardian"
+kurz = "Guardian"
+bereich = "wissenschaft"
+stunden = 96
+feeds = ["https://www.theguardian.com/science/rss"]
+
+[[quelle]]
+name = "New York Times"
+kurz = "NYT"
+bereich = "wissenschaft"
+abo = true
+stunden = 96
+feeds = ["https://rss.nytimes.com/services/xml/rss/nyt/Science.xml"]
+
+[[quelle]]
+name = "Ars Technica"
+kurz = "Ars"
+bereich = "wissenschaft"
+stunden = 120
+feeds = ["https://feeds.arstechnica.com/arstechnica/science"]
+
+[[quelle]]
+name = "Space.com"
+kurz = "Space"
+bereich = "wissenschaft"
+rubrik = "Weltraum"
+stunden = 72
+feeds = ["https://www.space.com/feeds/all"]
+
+[[quelle]]
+name = "NASA"
+kurz = "NASA"
+bereich = "wissenschaft"
+rubrik = "Weltraum"
+stunden = 120
+feeds = ["https://www.nasa.gov/feed/"]
+
+[[quelle]]
+name = "ESA"
+kurz = "ESA"
+bereich = "wissenschaft"
+rubrik = "Weltraum"
+stunden = 168
+feeds = ["https://www.esa.int/rssfeed/Our_Activities/Space_Science"]
+
 # Amtliche Zahlen, praktisch auch für den WR-Unterricht
 [[quelle]]
 name = "Destatis"
