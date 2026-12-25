@@ -199,3 +199,123 @@ kurz = "Destatis"
 bereich = "zahlen"
 stunden = 120
 feeds = ["https://www.destatis.de/SiteGlobals/Functions/RSSFeed/DE/RSSNewsfeed/Aktuell.xml"]
+
+# Technik-Schwerpunkt: "rubrik" sagt, wohin eine Meldung gehört, wenn ihr Titel es nicht verrät
+
+[[quelle]]
+name = "The Decoder"
+kurz = "Decoder"
+bereich = "technik"
+rubrik = "KI"
+feeds = ["https://the-decoder.de/feed/"]
+
+[[quelle]]
+name = "The Verge"
+kurz = "Verge"
+bereich = "technik"
+rubrik = "KI"
+feeds = ["https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"]
+
+[[quelle]]
+name = "GoogleWatchBlog"
+kurz = "GWB"
+bereich = "technik"
+rubrik = "Android"
+feeds = ["https://www.googlewatchblog.de/feed/"]
+
+[[quelle]]
+name = "Smartdroid"
+kurz = "Smartdroid"
+bereich = "technik"
+rubrik = "Android"
+feeds = ["https://www.smartdroid.de/feed/"]
+
+[[quelle]]
+name = "9to5Google"
+kurz = "9to5G"
+bereich = "technik"
+rubrik = "Android"
+feeds = ["https://9to5google.com/feed/"]
+
+[[quelle]]
+name = "Android Authority"
+kurz = "AA"
+bereich = "technik"
+rubrik = "Android"
+feeds = ["https://www.androidauthority.com/feed/"]
+
+[[quelle]]
+name = "Phoronix"
+kurz = "Phoronix"
+bereich = "technik"
+rubrik = "Linux"
+feeds = ["https://www.phoronix.com/rss.php"]
+
+[[quelle]]
+name = "9to5Linux"
+kurz = "9to5L"
+# Bilder sind für fremde Seiten gesperrt
+ohne_bild = true
+bereich = "technik"
+rubrik = "Linux"
+stunden = 72
+feeds = ["https://9to5linux.com/feed"]
+
+[[quelle]]
+name = "OMG! Ubuntu"
+kurz = "OMG"
+bereich = "technik"
+rubrik = "Linux"
+stunden = 96
+feeds = ["https://www.omgubuntu.co.uk/feed"]
+
+[[quelle]]
+name = "LinuxNews"
+kurz = "LinuxNews"
+bereich = "technik"
+rubrik = "Linux"
+stunden = 72
+feeds = ["https://linuxnews.de/feed/"]
+
+[[quelle]]
+name = "Dr. Windows"
+kurz = "DrWin"
+bereich = "technik"
+rubrik = "Windows"
+stunden = 48
+feeds = ["https://www.drwindows.de/news/feed"]
+
+[[quelle]]
+name = "Windows Latest"
+kurz = "WL"
+bereich = "technik"
+rubrik = "Windows"
+stunden = 48
+feeds = ["https://www.windowslatest.com/feed/"]
+
+[[quelle]]
+name = "Windows Central"
+kurz = "WC"
+bereich = "technik"
+rubrik = "Windows"
+feeds = ["https://www.windowscentral.com/feeds/all"]
+
+[[quelle]]
+name = "ComputerBase"
+kurz = "CB"
+bereich = "technik"
+feeds = ["https://www.computerbase.de/rss/news.xml"]
+
+[[quelle]]
+name = "heise Security"
+kurz = "heise Sec"
+bereich = "technik"
+stunden = 48
+feeds = ["https://www.heise.de/security/rss/news-atom.xml"]
+
+[[quelle]]
+name = "BleepingComputer"
+kurz = "Bleeping"
+bereich = "technik"
+stunden = 48
+feeds = ["https://www.bleepingcomputer.com/feed/"]

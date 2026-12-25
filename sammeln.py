@@ -75,6 +75,9 @@ def finde_bild(item):
 
 WEG = re.compile(r'Quiz|rätsel|Horoskop|Blickfang|Podcast|Lotto|Eurojackpot|Bildstrecke|Newsletter|^Meldungen|Tiefstwerte|Temperaturen, Wind|Abendnachrichten|^Die Nachrichten aus', re.I)
 
+# Kaufberatung und Angebote sind in Technik-Feeds keine Nachrichten
+WERBUNG = re.compile(r'\bDeals?\b|Angebot|Rabatt|Schnäppchen|Gewinnspiel|Bestpreis|\d+ ?(%|Prozent) (off|günstiger)|\bbesten \w+ (für|im|bis)|^Die (\d+ )?besten|\bBest [\w ]+ (deals|202\d)|on sale|\[Anzeige|Anzeige\]|^Anzeige', re.I)
+
 
 def lies_feed(quelle, url):
     meldungen = []
@@ -93,6 +96,8 @@ def lies_feed(quelle, url):
             continue
         if re.search(r'/(podcast|raetsel|video)/', link) or quelle['bereich'] == 'welt' and re.search(r'/(sports?|football|lifeandstyle|crosswords)/', link):
             continue
+        if quelle['bereich'] == 'technik' and (WERBUNG.search(titel) or re.search(r'/(bestenlisten|deals?|angebote)/', link)):
+            continue
         plus = any((k.text or '') in ('H_PLUS', 'paid') for k in item) or '(g+)' in titel or '/pro/' in link or quelle.get('abo', False)
         titel = titel.replace('(g+) ', '')
         # "Dachzeile: Überschrift" bzw. "Dachzeile - Überschrift" (DLF, NZZ) trennen
@@ -102,8 +107,8 @@ def lies_feed(quelle, url):
         dpa = text(item.findtext(DC + 'creator')) == 'dpa'
         meldungen.append(dict(
             quelle='dpa' if dpa else quelle['name'], kurz='dpa' if dpa else quelle['kurz'], via=quelle['name'],
-            bereich='nachrichten' if dpa else quelle['bereich'], vergleich=quelle.get('vergleich', False),
-            kopf=kopf, titel=rest, teaser=teaser, link=link, zeit=zeit, bild=finde_bild(item),
+            bereich='nachrichten' if dpa else quelle['bereich'], vergleich=quelle.get('vergleich', False), rubrik=quelle.get('rubrik', ''),
+            kopf=kopf, titel=rest, teaser=teaser, link=link, zeit=zeit, bild='' if quelle.get('ohne_bild') else finde_bild(item),
             foto=text(item.findtext(MEDIA + 'credit')) or quelle['name'], plus=plus,
             welt=bool(re.search(r'/(ausland|international|world|news/articles)/|/welt/', link)) or quelle['bereich'] == 'welt',
             boerse=bool(re.search(r'/(finanzen|boerse|maerkte)/', link)),

@@ -7,11 +7,13 @@ Aufruf:  python3 morgenblick.py            Seite bauen
 """
 import hashlib
 import json
+import re
 import sys
 import tomllib
 import webbrowser
 from datetime import datetime, timezone
 from html import escape
+from itertools import zip_longest
 from pathlib import Path
 
 from sammeln import gruppiere, sammle
@@ -112,7 +114,7 @@ def vergleich(themen, spalten):
 def liste(meldungen, jetzt, mit_bild=0, art=''):
     aus = ''
     for i, m in enumerate(meldungen):
-        foto = f'<a {ref(m)} tabindex="-1" aria-hidden="true">{bild(m)}</a>' if i < mit_bild and not NUR_TEXT else ''
+        foto = f'<a {ref(m)} tabindex="-1" aria-hidden="true">{bild(m)}</a>' if i < mit_bild and (m['bild'] or art != 'paare') and not NUR_TEXT else ''
         aus += f'''<li{' class="mb"' if foto else ''}>{foto}<div><a {ref(m)}>{schlagzeile(m, 110)}</a>{teaser(m, 200) if 'fuehrt' in art and not i else ''}
 <small>{e(m['quelle'])}, {e(wann(m, jetzt))}{', Abo' if m['plus'] else ''}</small></div></li>'''
     return f'<ul class="{art}">{aus}</ul>' if aus else '<p class="klein">Heute nichts Neues.</p>'
@@ -127,6 +129,26 @@ def mische(meldungen, n):
     while len(aus) < n and any(stapel.values()):
         aus += [s.pop(0) for s in stapel.values() if s]
     return aus[:n]
+
+# Redaktionen, deren Nachrichten vor Tipps und Meinungsstücken der Blogs kommen
+NACHRICHTEN = {'The Decoder', 'heise', 'heise Security', 'Golem', 'ComputerBase', 'BleepingComputer', 'Ars Technica', 'The Verge'}
+# Reihenfolge = Reihenfolge auf der Seite
+RUBRIKEN = {
+    'KI': r'\bKI\b|\bKI-|\bA\.?I\.?\b|künstliche Intelligenz|ChatGPT|OpenAI|Anthropic|\bClaude\b|Gemini|Copilot|\bLLMs?\b|Chatbot|Sprachmodell|DeepSeek|Mistral|\bAgent(en|s)?\b',
+    'Android': r'Android|\bPixel\b|Galaxy|One UI|Wear OS|Gboard|Google Play|Play Store|HyperOS|OxygenOS',
+    'Linux': r'Linux|Ubuntu|Debian|Fedora|\bArch\b|\bKDE\b|GNOME|Wayland|Systemd|\bMesa\b|Kernel|SteamOS|Raspberry',
+    'Windows': r'Windows|Microsoft|\bXbox\b|\bSurface\b|PowerToys|Patchday',
+}
+
+
+def rubrik(m):
+    """Ordnet eine Technikmeldung nach ihrem Titel ein, sonst nach dem Fachgebiet der Quelle."""
+    titel, haus = m['kopf'] + ' ' + m['titel'], m['rubrik']
+    for name in ([haus] if haus else []) + list(RUBRIKEN):
+        if re.search(RUBRIKEN[name], titel):
+            return name
+    # Android- und Windows-Blogs schreiben auch über Autos und Ladegeräte: ohne Stichwort im Titel weglassen
+    return haus if haus in ('KI', 'Linux') else 'Sonstiges' if haus else 'IT und Sicherheit'
 
 
 def diagramm_linie(kurs):
@@ -162,7 +184,7 @@ def diagramm_strom(reihe):
 <figcaption>Börsenpreis heute, ohne Steuern und Netzentgelte. Quelle: SMARD, Bundesnetzagentur</figcaption></figure>'''
 
 
-BEREICHE = [('top', 'Top'), ('welt', 'Welt'), ('presse', 'International'), ('wirtschaft', 'Wirtschaft'), ('dpa', 'dpa'), ('technik', 'Technik'), ('thueringen', 'Thüringen'), ('wissenschaft', 'Wissenschaft')]
+BEREICHE = [('top', 'Top'), ('welt', 'Welt'), ('technik', 'Technik'), ('wirtschaft', 'Wirtschaft'), ('dpa', 'dpa'), ('thueringen', 'Thüringen'), ('wissenschaft', 'Wissenschaft')]
 
 # GodTeacher-Hausstil: weiß, schwarz, Graustufen, Google Sans; Blau höchstens einmal je Abschnitt und nie als Fläche
 STIL = '''
@@ -241,7 +263,11 @@ button svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:cur
 #frage{flex:1;min-height:48px;font:inherit;border-radius:6px;border:1px solid var(--leise);background:#fff;color:#000;padding:0 14px}
 #fragen button:last-child,#mikro.an{background:#000;color:#fff}#mikro.an svg{fill:currentColor}
 #verlauf div{white-space:pre-line;font-size:17px;line-height:1.6;margin-bottom:18px}#verlauf .ich{font-weight:500;background:var(--hell);padding:10px 16px;border-radius:6px;width:fit-content;margin-left:auto}
-#verlauf:empty+.unten{display:none}.voll{background:#000;color:#fff;margin-bottom:18px}#verlauf .wart{color:var(--leise)}.unten{display:flex;gap:18px;align-items:center;margin:4px 0 24px}.unten a{font-weight:500;text-decoration:underline;text-underline-offset:3px}
+#fragen{flex-wrap:wrap}#gespr{flex:1 0 100%;display:flex;gap:8px}#reden{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;background:#000;color:#fff}#reden svg{fill:currentColor;flex:none;margin:0}
+#fragen:has(#gespr:not([hidden])) button:last-child{background:var(--hell);color:#000}#reden[data-s=hoert] svg{animation:hoeren 1.1s ease-in-out infinite}#reden[data-s=denkt] span{animation:denken 1.4s ease-in-out infinite}@keyframes hoeren{50%{scale:1.35}}@keyframes denken{50%{opacity:.45}}
+#app{border:0;background:none;padding:0;font-weight:500;text-decoration:underline;text-underline-offset:3px}
+#technik h3{margin:44px 0 18px}#technik h2+h3{margin-top:14px}.fuehrt+.raster{margin-top:32px}
+#verlauf:empty+.unten{display:none}.voll{background:#000;color:#fff;margin-bottom:18px}#verlauf .wart{color:var(--leise)}.unten{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;margin:4px 0 24px}.unten a{font-weight:500;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:480px){#lesen{padding-inline:18px}#lb:not(:empty){margin-inline:-18px}#lesen h2{font-size:25px}#fragen{margin-inline:-18px;padding-inline:12px}#ns,#mikro{width:48px}}
 @media(max-width:1000px){.fuehrt,.um.fuehrt{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 32px}.fuehrt li,.um li,.um li:first-child{grid-column:auto;grid-row:auto;border:0;padding:0}
 .fuehrt li:first-child{grid-column:1/-1}.fuehrt li:first-child.mb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;align-items:center}.fuehrt li:first-child div>a{margin-top:0}
@@ -265,8 +291,9 @@ MIKRO = '''<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="
 LESEFENSTER = f'''<div id="leiste"><button id="nf" type="button">Nachfragen</button><button id="ns" type="button" aria-label="Mit Sprache nachfragen">{MIKRO}</button></div>
 <dialog id="lesen" aria-labelledby="lt"><button id="zu" aria-label="Schließen">✕</button>
 <div id="lb"></div><h2 id="lt"></h2><p id="lq"></p><div id="verlauf" aria-live="polite"></div>
-<p class="unten"><button id="vor" type="button">Vorlesen</button><a id="orig" target="_blank" rel="noopener noreferrer">Original lesen</a></p>
-<form id="fragen"><button id="mikro" type="button" aria-label="Sprechen">{MIKRO}</button><input id="frage" autocomplete="off" maxlength="1000" enterkeyhint="send" placeholder="Frag nach …" aria-label="Deine Frage">
+<p class="unten"><button id="vor" type="button">Vorlesen</button><a id="orig" target="_blank" rel="noopener noreferrer">Original lesen</a><button id="app" type="button" hidden>In die Claude-App</button></p>
+<form id="fragen"><div id="gespr" hidden><button id="reden" type="button">{MIKRO}<span></span></button><button id="schluss" type="button" hidden>Beenden</button></div>
+<button id="mikro" type="button" aria-label="Sprechen">{MIKRO}</button><input id="frage" autocomplete="off" maxlength="1000" enterkeyhint="send" placeholder="Frag nach …" aria-label="Deine Frage">
 <button>Fragen</button></form></dialog>'''
 
 SKRIPT = r'''
@@ -302,30 +329,37 @@ async*frage(id,verlauf,signal){const r=await fetch('/frage',{method:'POST',signa
 if(!r.ok)throw Error(await r.text());const l=r.body.pipeThrough(new TextDecoderStream).getReader();for(let s;!(s=await l.read()).done;)yield s.value}};
 if(dienst){
 navigator.serviceWorker?.register(dienst.sw).catch(()=>{});
-let id,verlauf=[],abbruch,gespraech=false,hoerer=null;
+let id,akt,verlauf=[],aktiv=null,gespraech=false,hoerer=null,lauf=0,pausen=0,wach=null;
+const Erkennung=window.SpeechRecognition||window.webkitSpeechRecognition;$('mikro').hidden=true;$('gespr').hidden=$('ns').hidden=!Erkennung;document.body.classList.add('fragbar');
 const blase=(t,k='')=>{const d=document.createElement('div');d.className=k;d.textContent=t;$('verlauf').append(d);return d};
-const still=()=>{speechSynthesis.cancel();$('vor').textContent='Vorlesen'};
-const sprich=(t,danach)=>{still();const stimme=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('de')).sort((a,b)=>/Google/.test(b.name)-/Google/.test(a.name))[0];
-// satzweise, weil Chrome lange Texte sonst abbricht
-const saetze=t.match(/[^.!?\n]+[.!?]*[\s]*/g)||[t];$('vor').textContent='Stopp';
-saetze.forEach((s,i)=>{const u=new SpeechSynthesisUtterance(s);u.lang='de-DE';if(stimme)u.voice=stimme;
-if(i===saetze.length-1)u.onend=()=>{$('vor').textContent='Vorlesen';danach?.()};speechSynthesis.speak(u)})};
-const sende=async(frage)=>{abbruch?.abort();const ab=abbruch=new AbortController;still();
-if(frage){verlauf.push({rolle:'nutzer',text:frage});blase(frage,'ich')}
-const d=blase(frage?'Claude denkt nach …':'Claude liest den Artikel …','wart');let t='';
-try{for await(const s of dienst.frage(id,verlauf,ab.signal)){t+=s;d.className='';d.textContent=t}
-if(!t.trim())throw Error('Es kam keine Antwort.');
-verlauf.push({rolle:'claude',text:t});if(gespraech)sprich(t,()=>gespraech&&hoere())}
-catch(x){if(ab.signal.aborted){d.remove();return}d.className='wart';d.textContent=x.knopf?x.message:'Das hat nicht geklappt: '+x.message;if(frage)verlauf.pop();
-if(x.knopf){const b=document.createElement('button');b.type='button';b.className='voll';b.textContent=x.knopf;b.onclick=x.tun;$('verlauf').append(b)}gespraech=false;knopf()}};
-const Erkennung=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Erkennung)$('mikro').hidden=$('ns').hidden=true;document.body.classList.add('fragbar');
-const knopf=()=>{$('mikro').classList.toggle('an',gespraech);$('mikro').setAttribute('aria-label',gespraech?'Gespräch beenden':'Sprechen');$('frage').placeholder=hoerer?'Ich höre zu …':'Frag nach …'};
-const hoere=()=>{still();const h=hoerer=new Erkennung;h.lang='de-DE';h.interimResults=true;let fertig='';
-h.onresult=e=>{const a=[...e.results];$('frage').value=a.map(x=>x[0].transcript).join('');if(a.at(-1).isFinal)fertig=$('frage').value.trim()};
-h.onerror=e=>{gespraech=false;if(e.error==='not-allowed')blase('Das Mikrofon ist für diese Seite nicht freigegeben.','wart')};
-h.onend=()=>{if(hoerer!==h)return;hoerer=null;if(fertig&&fenster.open){$('frage').value='';sende(fertig)}else gespraech=false;knopf()};h.start();knopf()};
-const ende=()=>{gespraech=false;const h=hoerer;hoerer=null;h?.abort();still();knopf()};
-const oeffne=async(kennung,m,von)=>{tip.style.opacity=0;let neu;const bauen=async()=>{id=kennung;verlauf=[];$('verlauf').replaceChildren();$('frage').value='';$('lq').textContent=m.quelle;titel(m);$('orig').hidden=!m.link;$('orig').href=m.link;
+const stand=s=>{$('reden').dataset.s=s;$('reden').querySelector('span').textContent={aus:id==='heute'?'Mit Claude sprechen':'Mit Claude darüber sprechen',hoert:'Ich höre dir zu …',denkt:'Ich denke nach …',spricht:'Unterbrechen'}[s];
+$('schluss').hidden=s==='aus';$('frage').placeholder=s==='hoert'?'Sprich einfach los …':'Oder tippe eine Frage …'};
+const still=()=>{lauf++;if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();$('vor').textContent='Vorlesen'};
+// Spricht Satz für Satz mit, während die Antwort noch entsteht. Punkte in „25. Dezember“ oder „Dr.“ beenden keinen Satz.
+const SATZ=/^[\s\S]*?(?:(?:[^\d\s.]{3,}[.!?]|[!?])["»“)]*\s+(?=[A-ZÄÖÜ„«"\d])|\n+)/;
+const sprecher=danach=>{still();const n=lauf;let puffer='',offen=0,zu=false;const pruef=()=>{if(n===lauf&&zu&&!offen)danach()};
+const stimme=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('de')).sort((a,b)=>/Google|Natural/.test(b.name)-/Google|Natural/.test(a.name))[0];
+const sag=t=>{if(!t.trim())return;offen++;const u=new SpeechSynthesisUtterance(t.trim());u.lang='de-DE';if(stimme)u.voice=stimme;u.onend=u.onerror=()=>{offen--;pruef()};speechSynthesis.speak(u)};
+return{dazu(t){if(n!==lauf)return;puffer+=t;for(let m;m=puffer.match(SATZ);puffer=puffer.slice(m[0].length))sag(m[0])},ende(){if(n!==lauf)return;sag(puffer);puffer='';zu=true;pruef()}}};
+// Bricht die laufende Antwort ab, behält aber, was schon da ist
+const abbrechen=()=>{const a=aktiv;if(!a)return;aktiv=null;a.ab.abort();if(a.t.trim())verlauf.push({rolle:'claude',text:a.t});else a.d.remove()};
+const sende=async frage=>{abbrechen();still();if(frage){verlauf.push({rolle:'nutzer',text:frage});blase(frage,'ich')}
+const a=aktiv={ab:new AbortController,t:'',d:blase(frage?'Claude denkt nach …':'Claude liest den Artikel …','wart')},mund=gespraech?sprecher(()=>gespraech?hoere():stand('aus')):null;
+if(mund)stand('denkt');a.d.scrollIntoView({block:'nearest',behavior:sanft});
+try{for await(const s of dienst.frage(id,verlauf,a.ab.signal,gespraech)){if(aktiv!==a)return;a.t+=s;a.d.className='';a.d.textContent=a.t;if(mund&&gespraech)stand('spricht');mund?.dazu(s)}
+if(aktiv!==a)return;if(!a.t.trim())throw Error('Es kam keine Antwort.');
+aktiv=null;verlauf.push({rolle:'claude',text:a.t});mund?.ende()}
+catch(x){if(aktiv!==a)return;aktiv=null;a.d.className='wart';a.d.textContent=x.knopf?x.message:'Das hat nicht geklappt: '+x.message;if(frage)verlauf.pop();
+if(x.knopf){const b=document.createElement('button');b.type='button';b.className='voll';b.textContent=x.knopf;b.onclick=x.tun;$('verlauf').append(b)}ende()}};
+const hoere=()=>{still();const h=hoerer=new Erkennung;h.lang='de-DE';h.interimResults=true;let text='';stand('hoert');
+// Android liefert Zwischenstände teils doppelt, deshalb Wiederholtes ersetzen statt anhängen
+h.onresult=e=>{text=[...e.results].reduce((t,x)=>{const n=x[0].transcript;return n.trim().toLowerCase().startsWith(t.trim().toLowerCase())?n:t+n},'');$('frage').value=text};
+h.onerror=e=>{if(e.error==='no-speech'||e.error==='aborted')return;pausen=9;blase(/not-allowed/.test(e.error)?'Das Mikrofon ist für diese Seite nicht freigegeben. Tippe in Chrome auf das Symbol neben der Adresse und erlaube es.':'Die Spracherkennung ist gerade nicht erreichbar.','wart')};
+h.onend=()=>{if(hoerer!==h)return;hoerer=null;$('frage').value='';const f=text.trim();if(f&&fenster.open){pausen=0;sende(f)}else if(gespraech&&++pausen<3)hoere();else ende()};
+try{h.start()}catch{ende()}};
+const ende=()=>{gespraech=false;const h=hoerer;hoerer=null;h?.abort();still();stand('aus');wach?.release().catch(()=>{});wach=null};
+const beginne=()=>{gespraech=true;pausen=0;navigator.wakeLock?.request('screen').then(w=>gespraech?wach=w:w.release()).catch(()=>{});hoere()};
+const oeffne=async(kennung,m,von)=>{tip.style.opacity=0;let neu;const bauen=async()=>{id=kennung;akt=m;verlauf=[];stand('aus');$('app').hidden=!m.link;$('verlauf').replaceChildren();$('frage').value='';$('lq').textContent=m.quelle;titel(m);$('orig').hidden=!m.link;$('orig').href=m.link;
 $('lb').replaceChildren();if(m.bild){const s=neu=document.createElement('span'),i=new Image;s.className='bild';i.referrerPolicy='no-referrer';i.alt='';i.onerror=()=>s.remove();i.src=m.bild;s.append(i);$('lb').append(s);
 if(von){von.style.viewTransitionName='';s.style.viewTransitionName='foto';await Promise.race([i.decode().catch(()=>{}),new Promise(r=>setTimeout(r,400))])}}
 fenster.classList.toggle('wachsen',!!von);fenster.showModal();fenster.scrollTop=0};
@@ -334,11 +368,14 @@ von.style.viewTransitionName='foto';const t=document.startViewTransition(bauen);
 document.addEventListener('click',e=>{const a=e.target.closest('a[data-a]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();
 dienst.artikel(a.dataset.a).then(async m=>{const b=a.closest('.folie,li')?.querySelector('.bild:has(img)');await oeffne(a.dataset.a,m,b&&b.querySelector('img').src===m.bild?b:null);$('zu').focus();sende()}).catch(()=>window.open(a.href,'_blank','noopener'))});
 const zumTag=()=>oeffne('heute',{titel:'Was möchtest du wissen?',quelle:'Frag zu den Nachrichten von heute, getippt oder gesprochen.',kopf:'',link:''});
-$('nf').onclick=()=>{zumTag();$('frage').focus()};$('ns').onclick=()=>{zumTag();gespraech=true;hoere()};
+$('nf').onclick=()=>{zumTag();$('frage').focus()};$('ns').onclick=()=>{zumTag();beginne()};
 $('fragen').onsubmit=e=>{e.preventDefault();const f=$('frage').value.trim();if(f){$('frage').value='';sende(f)}};
-$('mikro').onclick=()=>{if(gespraech)ende();else{gespraech=true;hoere()}};
-$('vor').onclick=()=>{if($('vor').textContent==='Stopp')ende();else{const t=verlauf.findLast(v=>v.rolle==='claude');if(t)sprich(t.text)}};
-$('zu').onclick=()=>fenster.close();fenster.onclick=e=>{if(e.target===fenster)fenster.close()};fenster.onclose=()=>{abbruch?.abort();ende()};
+$('reden').onclick=()=>{if(!gespraech)beginne();else if(hoerer)hoerer.stop();else{abbrechen();hoere()}};$('schluss').onclick=ende;
+$('vor').onclick=()=>{if($('vor').textContent==='Stopp')return ende();const t=verlauf.findLast(v=>v.rolle==='claude');if(!t)return;ende();const m=sprecher(still);$('vor').textContent='Stopp';m.dazu(t.text);m.ende()};
+// Übergabe an die Claude-App: dort geht es im Sprachmodus weiter
+$('app').onclick=()=>{const text=`Ich möchte mit dir über diesen Artikel sprechen. Lies ihn bitte zuerst und gib mir dann einen kurzen Einstieg.\n${akt.quelle}: ${akt.kopf?akt.kopf+': ':''}${akt.titel}\n${akt.link}`;
+navigator.share?navigator.share({text}).catch(()=>{}):window.open('https://claude.ai/new?q='+encodeURIComponent(text),'_blank','noopener')};
+$('zu').onclick=()=>fenster.close();fenster.onclick=e=>{if(e.target===fenster)fenster.close()};fenster.onclose=()=>{abbrechen();ende()};
 }
 '''
 
@@ -353,13 +390,29 @@ def seite(meldungen, fehler, quellen, kurse, strom, jetzt):
     neueste = lambda ms, n: sorted(ms, key=lambda m: m['zeit'], reverse=True)[:n]
     bereich = lambda b: [m for m in rest if m['bereich'] == b]
     kurse = ''.join(diagramm_linie(r) for r in kurse if len(r['werte']) > 1)
-    welt = mische([m for m in rest if m['welt'] and m['bereich'] == 'nachrichten' and m['quelle'] != 'dpa'], 7)
-    presse = mische([m for m in bereich('welt') if m['bild']], 7) + mische([m for m in bereich('welt') if not m['bild']], 1)
-    vergeben = {id(m) for m in welt}
+    # Die NZZ bekommt feste Plätze in Welt und Wirtschaft: Politik und Hintergründe zuerst, Kultur danach, Lokales aus Zürich zuletzt
+    nzz = sorted([m for m in rest if m['quelle'] == 'NZZ'], key=lambda m: (
+        2 * bool(re.search(r'nzz\.ch/(zuerich|sport|panorama|infoscreens)/', m['link'])) + ('/feuilleton/' in m['link']), not m['bild'], -m['zeit'].timestamp()))
+    nzz_wirt = [m for m in nzz if m['wirtschaft'] or m['boerse']][:1]
+    nzz_welt = [m for m in nzz if m not in nzz_wirt][:3]
+    # deutsche Redaktionen, internationale Presse und NZZ im Wechsel
+    deutsch = mische([m for m in rest if m['welt'] and m['bild'] and m['bereich'] == 'nachrichten' and m['quelle'] not in ('dpa', 'NZZ')], 4)
+    welt = [m for reihe in zip_longest(deutsch, mische([m for m in bereich('welt') if m['bild']], 8), nzz_welt) for m in reihe if m]
+    vergeben = {id(m) for m in welt + nzz_wirt}
+    technik = {}
+    for m in bereich('technik'):
+        technik.setdefault(rubrik(m), []).append(m)
+    fach = lambda name, n: mische([m for m in technik.get(name, []) if m['bild']], n)
+    def news(name, n):
+        alle = [m for m in technik.get(name, []) if m['bild']]
+        vorn = mische([m for m in alle if m['quelle'] in NACHRICHTEN], n - 2)
+        return vorn + mische([m for m in alle if m['quelle'] not in NACHRICHTEN], n - len(vorn))
+    linux = mische([m for m in technik.get('Linux', []) if m['bild']], 3)
+    linux += mische([m for m in technik.get('Linux', []) if not m['bild']], 6 - len(linux))
     lokal = [m for m in rest if m['lokal'] and '+++' not in m['titel']]
     lokal = mische([m for m in lokal if m['bild']], 4) + mische([m for m in lokal if not m['bild']], 2)
     wirt = [m for m in rest if id(m) not in vergeben and (m['wirtschaft'] or m['boerse']) and m['bereich'] == 'nachrichten' and m['quelle'] != 'dpa']
-    wirtschaft = neueste([m for m in wirt if m['quelle'] == 'Handelsblatt'], 4) + mische(
+    wirtschaft = neueste([m for m in wirt if m['quelle'] == 'Handelsblatt'], 3) + nzz_wirt + mische(
         [m for m in wirt if m['quelle'] != 'Handelsblatt'], 2) + mische(bereich('wirtschaft'), 3)
     # Politik und Wirtschaft vor Ratgeberstücken
     dpa = sorted([m for m in rest if m['quelle'] == 'dpa'], key=lambda m: (
@@ -373,14 +426,18 @@ def seite(meldungen, fehler, quellen, kurse, strom, jetzt):
 <nav aria-label="Bereiche">{''.join(f'<a href="#{i}">{n}</a>' for i, n in BEREICHE)}</nav>
 {buehne(themen[:7]) if themen else ''}
 {vergleich(themen[:10], spalten) if themen else ''}
-<section id="welt"><h2>Weltnachrichten</h2>{liste(welt, jetzt, 7, 'fuehrt')}</section>
-<section id="presse"><h2>Internationale Presse</h2>{liste(presse, jetzt, 8, 'raster')}</section>
+<section id="welt"><h2>Weltnachrichten</h2>{liste(welt[:7], jetzt, 7, 'fuehrt')}{liste(welt[7:], jetzt, 8, 'raster') if welt[7:] else ''}</section>
+<section id="technik"><h2>Technik</h2>
+<h3 class="t">Künstliche Intelligenz</h3>{liste(news('KI', 7), jetzt, 7, 'fuehrt')}
+<h3 class="t">Android</h3>{liste(fach('Android', 8), jetzt, 8, 'raster')}
+<h3 class="t">Linux</h3>{liste(linux, jetzt, 6, 'paare')}
+<h3 class="t">Windows</h3>{liste(fach('Windows', 4), jetzt, 4, 'raster')}
+<h3 class="t">IT und Sicherheit</h3>{liste(news('IT und Sicherheit', 8), jetzt, 8, 'raster')}</section>
 <section id="wirtschaft" class="zwei"><div><h2>Wirtschaft</h2>{liste(wirtschaft, jetzt, 1)}</div>
 <div><h2>Börse</h2><div style="margin-top:18px">{kurse or '<p>Heute keine Kursdaten erreichbar.</p>'}</div></div></section>
 <div class="grau"><section id="dpa" class="zwei"><div><h2>Neu von der dpa</h2>{liste(dpa, jetzt, 1)}</div>
 <div><h2>Zahlen des Tages</h2><div style="margin-top:18px">{diagramm_strom(strom) if strom else ''}</div>
 <h3 class="t">Vom Statistischen Bundesamt</h3>{liste(neueste(bereich('zahlen'), 5), jetzt)}</div></section></div>
-<section id="technik"><h2>Technews</h2>{liste(mische(bereich('technik'), 8), jetzt, 8, 'raster')}</section>
 <section id="thueringen"><h2>Thüringen</h2>{liste(lokal[:4], jetzt, 4, 'fuehrt um')}</section>
 <section id="wissenschaft"><h2>Wissenschaft</h2>{liste(mische(bereich('wissenschaft'), 4), jetzt, 4, 'paare')}</section>
 <footer>{len(meldungen)} Meldungen aus {len(vorhanden)} Quellen. {'Heute nicht erreichbar: ' + e(', '.join(stumm)) + '. ' if stumm else ''}dpa-Meldungen stammen aus dem Handelsblatt-Feed. Texte und Bilder gehören den jeweiligen Redaktionen.</footer>
