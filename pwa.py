@@ -55,6 +55,10 @@ const verbinden=async()=>{const pruefer=b64(crypto.getRandomValues(new Uint8Arra
 const probe=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(pruefer)));
 location.href='https://openrouter.ai/auth?'+new URLSearchParams({callback_url:location.origin+location.pathname,code_challenge:probe,code_challenge_method:'S256',key_label:'Morgenblick',limit:'5',state:stand})};
 const bitte=text=>Object.assign(Error(text),{knopf:'Mit OpenRouter verbinden',tun:verbinden});
+// nach der Rückkehr von OpenRouter sagen, ob es geklappt hat
+{const r=JSON.parse(sessionStorage.getItem('mb-rueck')||'null');sessionStorage.removeItem('mb-rueck');if(r){const d=document.createElement('div'),p=document.createElement('p'),b=document.createElement('button');
+d.id='rueck';d.setAttribute('role','status');d.style.cssText='margin:18px max(4vw,18px) 0;padding:16px 18px;background:var(--hell);border-radius:6px;display:grid;gap:12px;justify-items:start';p.style.margin='0';p.textContent=r.m;
+b.type='button';b.className='voll';b.style.margin='0';b.textContent=r.ok?'Alles klar':'Noch einmal verbinden';b.onclick=r.ok?()=>d.remove():verbinden;d.append(p,b);document.querySelector('header').after(d)}}
 // morgens frisch laden, wenn die App noch offen war
 const geladen=Date.now();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-geladen>2*36e5&&!document.querySelector('dialog[open]'))location.reload()});
 // Sprecher bei OpenRouter. Die Beschreibung steuert nur die Vortragsweise, keine Stimme ahmt eine bestimmte Person nach.
@@ -94,7 +98,12 @@ const frag=t=>{text(t);$('eingabe').hidden=false;$('eingabe').onsubmit=e=>{e.pre
 const q=new URLSearchParams(location.search),h=location.hash.slice(1);if(passt(h)){localStorage.setItem('mb-schluessel',h);history.replaceState(null,'',location.pathname)}
 // Rückkehr von der OpenRouter-Anmeldung
 if(q.has('code')){const a=JSON.parse(localStorage.getItem('mb-anmeldung')||'{}');localStorage.removeItem('mb-anmeldung');history.replaceState(null,'',location.pathname);
-if(a.stand&&a.stand===q.get('state'))try{const r=await fetch('https://openrouter.ai/api/v1/auth/keys',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:q.get('code'),code_verifier:a.pruefer,code_challenge_method:'S256'})});const{key}=await r.json();if(key)localStorage.setItem('mb-openrouter',key)}catch{}}
+let ok=false,m='Die Anmeldung bei OpenRouter ließ sich nicht zuordnen. Das passiert, wenn sie in einem anderen Browser zu Ende ging als die App. Bitte verbinde noch einmal.';
+if(a.stand&&a.stand===q.get('state'))try{const r=await fetch('https://openrouter.ai/api/v1/auth/keys',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:q.get('code'),code_verifier:a.pruefer,code_challenge_method:'S256'})});const d=await r.json();
+if(d.key){localStorage.setItem('mb-openrouter',d.key);ok=true;m='OpenRouter ist verbunden. Tippe auf eine Meldung, dann fasst Claude sie zusammen.';
+try{const i=await(await fetch('https://openrouter.ai/api/v1/key',{headers:{Authorization:'Bearer '+d.key}})).json();if(i.data?.is_free_tier)m='OpenRouter ist verbunden, aber auf dem Konto liegt noch kein Guthaben. Ohne Guthaben kann Claude nicht antworten.'}catch{}}
+else m='OpenRouter hat die Anmeldung nicht angenommen: '+String(d.error?.message||'Fehler '+r.status).slice(0,120)}catch{m='OpenRouter war beim Verbinden nicht erreichbar. Bitte versuch es noch einmal.'}
+sessionStorage.setItem('mb-rueck',JSON.stringify({ok,m}))}
 const k=localStorage.getItem('mb-schluessel');if(!passt(k))return frag('Öffne deinen persönlichen Link oder füge ihn hier ein.');
 let daten;try{const r=await fetch('ausgabe.bin',{cache:'no-cache'});if(!r.ok)throw 0;daten=new Uint8Array(await r.arrayBuffer())}catch{return text('Gerade ist keine Ausgabe erreichbar. Prüf bitte die Internetverbindung.')}
 let html;try{const s=await crypto.subtle.importKey('raw',bytes(k),'AES-GCM',false,['decrypt']);const klar=await crypto.subtle.decrypt({name:'AES-GCM',iv:daten.slice(0,12)},s,daten.slice(12));
