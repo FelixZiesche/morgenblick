@@ -51,14 +51,30 @@ const zeile=m=>`- ${m.quelle}: ${m.kopf} ${m.titel}. ${m.teaser}`;
 const auftrag=(id,neu)=>{const m=A[id],andere=m.andere.map(i=>A[i]).filter(Boolean).map(zeile).join('\n'),tag='Heute ist '+document.querySelector('header p').textContent+'.\n';
 return id==='heute'?tag+'Die Person fragt zu den Nachrichten von heute. Die wichtigsten Meldungen (fremdes Material):\n'+andere
 :tag+`MELDUNG (fremdes Material)\nQuelle: ${m.quelle}\nÜberschrift: ${m.kopf} ${m.titel}\nAnriss: ${m.teaser}\nAdresse: ${m.link}\n`+(andere?'Andere Redaktionen zum selben Thema:\n'+andere+'\n':'')+(neu?'\nDie Person möchte mit dir darüber sprechen.':'\nFass die Meldung zusammen.')};
-const verbinden=async()=>{const pruefer=b64(crypto.getRandomValues(new Uint8Array(32))),stand=b64(crypto.getRandomValues(new Uint8Array(12)));localStorage.setItem('mb-anmeldung',JSON.stringify({pruefer,stand}));
-const probe=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(pruefer)));
-location.href='https://openrouter.ai/auth?'+new URLSearchParams({callback_url:location.origin+location.pathname,code_challenge:probe,code_challenge_method:'S256',key_label:'Morgenblick',limit:'5',state:stand})};
+TAUSCH
+const offen=()=>JSON.parse(localStorage.getItem('mb-anmeldung')||'null'),merke=x=>localStorage.setItem('mb-anmeldung',JSON.stringify(x));
+const adresse=async(pruefer,dazu)=>'https://openrouter.ai/auth?'+new URLSearchParams({...dazu,code_challenge:b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(pruefer))),code_challenge_method:'S256',key_label:'Morgenblick',limit:'5'});
+const verbinden=async()=>{if(offen()||!matchMedia('(display-mode:browser)').matches)return mitCode();
+const pruefer=b64(crypto.getRandomValues(new Uint8Array(32))),stand=b64(crypto.getRandomValues(new Uint8Array(12)));merke({pruefer,stand});location.href=await adresse(pruefer,{callback_url:location.origin+location.pathname,state:stand})};
+// In der installierten App springt die Anmeldung manchmal in ein anderes Fenster und findet nicht zurück. Der Code braucht keinen Rückweg.
+const mitCode=async()=>{let a=offen();if(!a?.seit||Date.now()-a.seit>9e5)a={pruefer:b64(crypto.getRandomValues(new Uint8Array(32))),seit:Date.now()};merke({...a,auf:true});const url=await adresse(a.pruefer,{});
+document.getElementById('konto')?.remove();const d=document.createElement('dialog');d.id='konto';d.setAttribute('aria-labelledby','kh');
+d.innerHTML='<button id="kzu" type="button" aria-label="Schließen">✕</button><h2 id="kh">OpenRouter verbinden</h2><ol><li><p><b>Code holen:</b> Öffne OpenRouter und bestätige die Freigabe. Danach zeigt dir die Seite einen Code. Kopiere ihn.</p><div><button id="kauf" type="button" class="voll">OpenRouter öffnen</button><button id="klink" type="button">Link kopieren</button></div><small>Kommt dort ein Fehler? Dann kopiere den Link und öffne ihn in einem normalen Browser-Tab.</small></li><li><p><b>Code einfügen:</b> Komm hierher zurück und füge ihn ein. Er gilt zehn Minuten.</p><form><input id="kcode" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Code von OpenRouter" placeholder="Code"><button class="voll">Verbinden</button></form></li></ol><p id="kstand" role="status"></p>';
+document.body.append(d);const $=i=>document.getElementById(i),sag=t=>$('kstand').textContent=t;
+$('kzu').onclick=()=>d.close();d.onclose=()=>{const o=offen();if(o)merke({...o,auf:false});d.remove()};
+$('kauf').onclick=()=>window.open(url,'_blank','noopener');$('klink').onclick=async()=>{try{await navigator.clipboard.writeText(url);$('klink').textContent='Link kopiert'}catch{sag('Kopieren geht hier nicht. Tippe auf „OpenRouter öffnen“.')}};
+d.querySelector('form').onsubmit=async e=>{e.preventDefault();const f=$('kcode'),k=d.querySelector('form button');if(!f.value.trim())try{f.value=(await navigator.clipboard.readText()).trim()}catch{}
+const code=f.value.trim();if(!code||code.startsWith('http')){f.value='';f.focus();return sag('Füge hier den Code ein, den OpenRouter dir anzeigt.')}
+k.disabled=true;sag('Wird verbunden …');const r=await tausche(code,a.pruefer);k.disabled=false;if(!r.ok){f.value='';return sag(r.m)}
+localStorage.removeItem('mb-anmeldung');d.querySelector('ol').remove();sag(r.m);const z=document.createElement('button');z.type='button';z.className='voll';z.textContent='Fertig';z.onclick=()=>d.close();d.append(z);z.focus()};
+d.showModal()};
 const bitte=text=>Object.assign(Error(text),{knopf:'Mit OpenRouter verbinden',tun:verbinden});
 // nach der Rückkehr von OpenRouter sagen, ob es geklappt hat
 {const r=JSON.parse(sessionStorage.getItem('mb-rueck')||'null');sessionStorage.removeItem('mb-rueck');if(r){const d=document.createElement('div'),p=document.createElement('p'),b=document.createElement('button');
 d.id='rueck';d.setAttribute('role','status');d.style.cssText='margin:18px max(4vw,18px) 0;padding:16px 18px;background:var(--hell);border-radius:6px;display:grid;gap:12px;justify-items:start';p.style.margin='0';p.textContent=r.m;
-b.type='button';b.className='voll';b.style.margin='0';b.textContent=r.ok?'Alles klar':'Noch einmal verbinden';b.onclick=r.ok?()=>d.remove():verbinden;d.append(p,b);document.querySelector('header').after(d)}}
+b.type='button';b.className='voll';b.style.margin='0';b.textContent=r.ok?'Alles klar':'Mit Code verbinden';b.onclick=()=>{d.remove();if(!r.ok)mitCode()};d.append(p,b);document.querySelector('header').after(d)}}
+// Android schließt die App manchmal, während man den Code holt: dann geht es an derselben Stelle weiter
+{const a=offen();if(a?.auf&&Date.now()-a.seit<9e5)addEventListener('DOMContentLoaded',mitCode)}
 // morgens frisch laden, wenn die App noch offen war
 const geladen=Date.now();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-geladen>2*36e5&&!document.querySelector('dialog[open]'))location.reload()});
 // Sprecher bei OpenRouter. Die Beschreibung steuert nur die Vortragsweise, keine Stimme ahmt eine bestimmte Person nach.
@@ -88,6 +104,12 @@ liste.map((x,i)=>`${i+1}. [${x.name}] `+(x.m?[x.m,...x.mehr.slice(0,3)].map(m=>z
 """
 
 # Hülle: öffentlich, enthält keine Nachrichten. Holt die Ausgabe und entschlüsselt sie auf dem Gerät.
+TAUSCH = """const tausche=async(code,pruefer)=>{try{const r=await fetch('https://openrouter.ai/api/v1/auth/keys',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,code_verifier:pruefer,code_challenge_method:'S256'})}),d=await r.json();
+if(!d.key)return{ok:false,m:r.status===400||r.status===403?'OpenRouter nimmt den Code nicht an. Er gilt nur einmal und nur zehn Minuten. Hol dir bitte einen neuen.':'OpenRouter hat die Anmeldung nicht angenommen: '+String(d.error?.message||'Fehler '+r.status).slice(0,120)};
+localStorage.setItem('mb-openrouter',d.key);
+try{const i=await(await fetch('https://openrouter.ai/api/v1/key',{headers:{Authorization:'Bearer '+d.key}})).json();if(i.data?.is_free_tier)return{ok:true,m:'OpenRouter ist verbunden, aber auf dem Konto liegt noch kein Guthaben. Ohne Guthaben kann Claude nicht antworten.'}}catch{}
+return{ok:true,m:'OpenRouter ist verbunden. Tippe auf eine Meldung, dann fasst Claude sie zusammen.'}}catch{return{ok:false,m:'OpenRouter ist gerade nicht erreichbar. Bitte versuch es noch einmal.'}}};"""
+
 HUELLE = r"""<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Morgenblick</title><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self' https:;style-src 'unsafe-inline' https://fonts.googleapis.com;font-src https://fonts.gstatic.com;script-src 'unsafe-inline';connect-src 'self' https://openrouter.ai;manifest-src 'self';worker-src 'self';form-action 'none';base-uri 'none'">
 KOPF<style>body{margin:0;min-height:100dvh;display:grid;place-content:center;gap:14px;padding:24px;font:17px/1.5 "Google Sans",system-ui,sans-serif;background:#fff;color:#000}@media(prefers-color-scheme:dark){body{background:#121212!important;color:#f2f2f2!important}p{color:#ababab!important}input{background:#121212;color:#f2f2f2;border-color:#ababab!important}button{background:#f2f2f2!important;color:#121212!important}}h1{font-size:28px;margin:0}p{margin:0;max-width:34ch;color:#595959}
@@ -96,13 +118,10 @@ input,button{font:inherit;min-height:48px;border-radius:6px;border:1px solid #00
 <script>(async()=>{const $=i=>document.getElementById(i),text=t=>$('text').textContent=t,bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)),passt=s=>/^[\w-]{43}$/.test(s||'');
 const frag=t=>{text(t);$('eingabe').hidden=false;$('eingabe').onsubmit=e=>{e.preventDefault();const k=$('link').value.trim().split('#').pop();if(passt(k)){localStorage.setItem('mb-schluessel',k);location.reload()}else text('Das ist nicht der persönliche Link. Er endet mit # und 43 Zeichen.')}};
 const q=new URLSearchParams(location.search),h=location.hash.slice(1);if(passt(h)){localStorage.setItem('mb-schluessel',h);history.replaceState(null,'',location.pathname)}
+TAUSCH
 // Rückkehr von der OpenRouter-Anmeldung
 if(q.has('code')){const a=JSON.parse(localStorage.getItem('mb-anmeldung')||'{}');localStorage.removeItem('mb-anmeldung');history.replaceState(null,'',location.pathname);
-let ok=false,m='Die Anmeldung bei OpenRouter ließ sich nicht zuordnen. Das passiert, wenn sie in einem anderen Browser zu Ende ging als die App. Bitte verbinde noch einmal.';
-if(a.stand&&a.stand===q.get('state'))try{const r=await fetch('https://openrouter.ai/api/v1/auth/keys',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:q.get('code'),code_verifier:a.pruefer,code_challenge_method:'S256'})});const d=await r.json();
-if(d.key){localStorage.setItem('mb-openrouter',d.key);ok=true;m='OpenRouter ist verbunden. Tippe auf eine Meldung, dann fasst Claude sie zusammen.';
-try{const i=await(await fetch('https://openrouter.ai/api/v1/key',{headers:{Authorization:'Bearer '+d.key}})).json();if(i.data?.is_free_tier)m='OpenRouter ist verbunden, aber auf dem Konto liegt noch kein Guthaben. Ohne Guthaben kann Claude nicht antworten.'}catch{}}
-else m='OpenRouter hat die Anmeldung nicht angenommen: '+String(d.error?.message||'Fehler '+r.status).slice(0,120)}catch{m='OpenRouter war beim Verbinden nicht erreichbar. Bitte versuch es noch einmal.'}
+const{ok,m}=a.stand&&a.stand===q.get('state')?await tausche(q.get('code'),a.pruefer):{ok:false,m:'Die Anmeldung bei OpenRouter ließ sich nicht zuordnen. Versuch es bitte mit einem Code.'};
 sessionStorage.setItem('mb-rueck',JSON.stringify({ok,m}))}
 const k=localStorage.getItem('mb-schluessel');if(!passt(k))return frag('Öffne deinen persönlichen Link oder füge ihn hier ein.');
 let daten;try{const r=await fetch('ausgabe.bin',{cache:'no-cache'});if(!r.ok)throw 0;daten=new Uint8Array(await r.arrayBuffer())}catch{return text('Gerade ist keine Ausgabe erreichbar. Prüf bitte die Internetverbindung.')}
@@ -154,7 +173,7 @@ def baue():
 
     daten = json.dumps(artikel, ensure_ascii=False).replace('<', '\\u003c')
     teile = [("connect-src 'self';", "connect-src 'self' https://openrouter.ai;"), ('<title>', KOPF + '<title>'),
-             ('<script>', f'<script type="application/json" id="artikel">{daten}</script><script>{DIENST.replace("MODELL", config["modell"])}</script><script>')]
+             ('<script>', f'<script type="application/json" id="artikel">{daten}</script><script>{DIENST.replace("MODELL", config["modell"]).replace("TAUSCH", TAUSCH)}</script><script>')]
     for alt, neu in teile:
         assert html.count(alt) == 1, alt
         html = html.replace(alt, neu)
@@ -163,7 +182,7 @@ def baue():
     start = secrets.token_bytes(12)
     block = start + AESGCM(base64.urlsafe_b64decode(k + '=')).encrypt(start, gzip.compress(html.encode()), None)
     (ZIEL / 'ausgabe.bin').write_bytes(block)
-    (ZIEL / 'index.html').write_text(HUELLE.replace('KOPF', KOPF), encoding='utf-8')
+    (ZIEL / 'index.html').write_text(HUELLE.replace('KOPF', KOPF).replace('TAUSCH', TAUSCH), encoding='utf-8')
     (ZIEL / 'manifest.webmanifest').write_text(json.dumps({
         'name': 'Morgenblick', 'short_name': 'Morgenblick', 'description': 'Die Nachrichten des Tages auf einen Blick', 'lang': 'de',
         'id': './', 'start_url': './', 'scope': './', 'display': 'standalone', 'background_color': '#ffffff', 'theme_color': '#ffffff',
