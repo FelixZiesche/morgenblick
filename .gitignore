@@ -4,6 +4,7 @@
 !.github/
 !.github/workflows/
 !.github/workflows/morgenblick.yml
+!.github/workflows/wecker.yml
 !app/
 !app/*
 !morgenblick.py

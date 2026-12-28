@@ -1,0 +1,61 @@
+name: Wecker
+# GitHub lässt die meisten geplanten Starts ausfallen (in der Nacht zum 28.12.2026 kamen 2 von 13). Deshalb stellt sich
+# dieser Ablauf selbst weiter: Eine Runde wartet 30 Minuten (Wartezeit der Umgebung „wecker“ in den Repo-Einstellungen,
+# belegt keinen Rechner), startet bei Bedarf die Ausgabe und danach die nächste Runde.
+# Zeitplan und Push ziehen ihn nur wieder auf, falls die Kette einmal gerissen ist.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ab:
+        description: Ab wann die heutige Ausgabe gebaut wird (deutsche Zeit)
+        default: '04:00'
+permissions:
+  actions: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  aufziehen:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          offen=$(gh run list --workflow wecker.yml --event workflow_dispatch --limit 10 --json status --jq 'map(select(.status != "completed")) | length')
+          echo "Laufende Runden: $offen"
+          [ "$offen" -gt 0 ] || gh workflow run wecker.yml --ref main
+  runde:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: wecker
+    environment:
+      name: wecker
+      deployment: false
+    steps:
+      - name: Heutige Ausgabe starten, wenn sie noch fehlt
+        continue-on-error: true
+        env:
+          TZ: Europe/Berlin
+          AB: ${{ inputs.ab }}
+        run: |
+          ab=$(date -d "today $AB" +%s)
+          stand=$(curl -sfI --max-time 30 https://felixziesche.github.io/morgenblick/ausgabe.bin | tr -d '\r' | sed -n 's/^last-modified: //Ip' || true)
+          online=$(date -d "${stand:-1970-01-01}" +%s)
+          bauen=nein
+          if [ "$(date +%s)" -ge "$ab" ] && [ "$online" -lt "$ab" ]; then bauen=ja; fi
+          echo "Online seit $(date -d "@$online" '+%d.%m. %H:%M'), jetzt $(date '+%d.%m. %H:%M'), bauen: $bauen"
+          [ "$bauen" = nein ] || gh workflow run morgenblick.yml --ref main
+      - name: Nächste Runde stellen
+        if: always()
+        run: |
+          for versuch in 1 2 3 4 5 6; do
+            gh workflow run wecker.yml --ref main && exit 0
+            sleep 45
+          done
+          exit 1

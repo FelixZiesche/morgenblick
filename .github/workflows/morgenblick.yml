@@ -1,10 +1,6 @@
 name: Morgenblick
+# Baut die Ausgabe und stellt sie online. Morgens startet das der Ablauf „Wecker“ (wecker.yml).
 on:
-  # GitHub startet Zeitpläne oft Stunden zu spät. Deshalb wird von abends bis morgens stündlich angeklopft (UTC),
-  # und der erste Lauf nach 4 Uhr deutscher Zeit baut die Ausgabe. Alle weiteren merken das und hören gleich wieder auf.
-  schedule:
-    - cron: '37 18-23 * * *'
-    - cron: '37 0-6 * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -15,27 +11,7 @@ permissions:
 concurrency:
   group: morgenblick
 jobs:
-  pruefen:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      bauen: ${{ steps.stand.outputs.bauen }}
-    steps:
-      - id: stand
-        env:
-          TZ: Europe/Berlin
-          ANLASS: ${{ github.event_name }}
-        run: |
-          ab=$(date -d 'today 04:00' +%s)
-          stand=$(curl -sfI --max-time 30 https://felixziesche.github.io/morgenblick/ausgabe.bin | tr -d '\r' | sed -n 's/^last-modified: //Ip' || true)
-          online=$(date -d "${stand:-1970-01-01}" +%s)
-          bauen=ja
-          if [ "$ANLASS" = schedule ] && { [ "$(date +%s)" -lt "$ab" ] || [ "$online" -ge "$ab" ]; }; then bauen=nein; fi
-          echo "Online seit $(date -d "@$online" '+%d.%m. %H:%M'), jetzt $(date '+%d.%m. %H:%M'), bauen: $bauen"
-          echo "bauen=$bauen" >> "$GITHUB_OUTPUT"
   ausgabe:
-    needs: pruefen
-    if: needs.pruefen.outputs.bauen == 'ja'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -47,14 +23,13 @@ jobs:
       - run: python3 -B pwa.py
         env:
           MORGENBLICK_KEY: ${{ secrets.MORGENBLICK_KEY }}
-      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           path: pwa
       - id: seite
         uses: actions/deploy-pages@v5
       # GitHub schaltet Zeitpläne nach 60 Tagen ohne Änderung ab, deshalb einmal im Monat ein Lebenszeichen
-      - if: github.event_name == 'schedule'
+      - if: github.event_name == 'workflow_dispatch'
         run: |
           [ "$(date +%d)" = 01 ] || exit 0
           date +%F > lebenszeichen.txt
